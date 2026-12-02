@@ -4,8 +4,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Warhost</RootNamespace>
     <Nullable>enable</Nullable>
-    <!-- /sim and /tests are their own projects. Keep their sources out of this one. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);sim/**;tests/**</DefaultItemExcludes>
+    <!-- /sim, /tests and /runner are their own projects. Keep their sources out of this one. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);sim/**;tests/**;runner/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="sim/Warhost.Sim.csproj" />

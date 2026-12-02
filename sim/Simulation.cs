@@ -57,6 +57,18 @@ namespace Warhost.Sim
         private int _pendingCount;
         private Command[] _due = new Command[64];
 
+        // Every command queued after the scenario was set up, exactly as queued (with the
+        // tick it will really run on). This is what a replay stores. Not hashed.
+        private Command[] _log = new Command[64];
+        private int _logCount;
+        private bool _logging;
+
+        /// <summary>
+        /// Told when each step of a tick finishes, so an outside tool can time the
+        /// steps. The sim itself never looks at a clock.
+        /// </summary>
+        public ITickObserver? Observer;
+
         // ---- deaths and landed blows this tick, for the view's effects. Output only: -----
         // ---- nothing in the sim reads these back, and they are not part of the hash. ----
         private readonly int[] _deathX, _deathY;
@@ -141,6 +153,10 @@ namespace Warhost.Sim
             RebuildGrid();
             UpdateRegimentStats();
             _lastHash = ComputeHash();
+
+            // The scenario's own scripted orders are part of the scenario, not of a
+            // recording: only what is queued from here on is logged.
+            _logging = true;
         }
 
         // ---- read-only views ----------------------------------------------------------------
@@ -168,6 +184,9 @@ namespace Warhost.Sim
         public ReadOnlySpan<short> RegimentOf { get { return _regiment; } }
         public ReadOnlySpan<bool> Alive { get { return _alive; } }
         public ReadOnlySpan<Regiment> Regiments { get { return new ReadOnlySpan<Regiment>(_regs, 0, _regCount); } }
+
+        /// <summary>Every command queued since the scenario started, in the order queued. What a replay needs.</summary>
+        public ReadOnlySpan<Command> CommandLog { get { return new ReadOnlySpan<Command>(_log, 0, _logCount); } }
 
         public int DeathCount { get { return _deathCount; } }
         public ReadOnlySpan<int> DeathX { get { return _deathX; } }
@@ -215,6 +234,12 @@ namespace Warhost.Sim
             if (command.Tick <= _tick) command.Tick = _tick + 1;
             if (_pendingCount == _pending.Length) Array.Resize(ref _pending, _pendingCount * 2);
             _pending[_pendingCount++] = command;
+
+            if (_logging)
+            {
+                if (_logCount == _log.Length) Array.Resize(ref _log, _logCount * 2);
+                _log[_logCount++] = command;
+            }
         }
 
         // ---- tick -----------------------------------------------------------------------------
@@ -225,18 +250,26 @@ namespace Warhost.Sim
             _deathCount = 0;
             _hitCount = 0;
 
+            ITickObserver? observer = Observer;
             ApplyCommands();
+            observer?.PhaseDone(TickPhase.Commands);
             RebuildGrid();
+            observer?.PhaseDone(TickPhase.Grid);
             UpdateRegiments();
+            observer?.PhaseDone(TickPhase.Regiments);
             Steer();
+            observer?.PhaseDone(TickPhase.Steering);
             Combat();
+            observer?.PhaseDone(TickPhase.Combat);
             Integrate();
+            observer?.PhaseDone(TickPhase.Integrate);
 
             if (_tick % Config.HashInterval == 0)
             {
                 _lastHash = ComputeHash();
                 _lastHashTick = _tick;
             }
+            observer?.PhaseDone(TickPhase.Hash);
         }
 
         private void ApplyCommands()
@@ -401,7 +434,7 @@ namespace Warhost.Sim
 
         // ---- state hash -------------------------------------------------------------------------
 
-        /// <summary>FNV-1a (64-bit) over everything that carries from one tick to the next.</summary>
+        /// <summary>FNV-1a (64-bit) over the simulation state that carries from one tick to the next.</summary>
         public ulong ComputeHash()
         {
             ulong h = 14695981039346656037UL;
@@ -443,15 +476,11 @@ namespace Warhost.Sim
                 h = HashInt(h, reg.FocusX); h = HashInt(h, reg.FocusY);
             }
 
-            h = HashInt(h, _pendingCount);
-            for (int i = 0; i < _pendingCount; i++)
-            {
-                h = HashInt(h, _pending[i].Tick);
-                h = HashInt(h, _pending[i].Player | ((int)_pending[i].Type << 8) | ((int)_pending[i].Formation << 16));
-                h = HashInt(h, _pending[i].Sequence);
-                h = HashInt(h, _pending[i].Regiment);
-                h = HashInt(h, _pending[i].X); h = HashInt(h, _pending[i].Y);
-            }
+            // Commands still waiting for their tick are deliberately left out. They are not
+            // state yet, and two machines in step can hold different waiting lists at the
+            // same tick (an order for tick 500 may reach one at tick 480 and the other at
+            // 490). A replay likewise queues everything up front. Once a command runs, its
+            // effect is in the state above, and any disagreement shows up there.
             return h;
         }
 

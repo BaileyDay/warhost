@@ -1,0 +1,98 @@
+{
+  "name": "Long war",
+  "description": "Scripted. The three armies of the battlefield fight a staged war over 5,000 ticks: marches, formation changes, a fight in the pass, a last brawl. Used by the determinism tests.",
+  "seed": 77,
+
+  // Blobs are ellipses in cells (1 cell = 2 m): centre x, y and radii rx, ry.
+  // Everything listed here blocks movement. "kind" only decides how it is drawn.
+  "blockedBlobs": [
+    // The north ridge, split by a pass about 12 m wide at y = 55..60.
+    { "x": 128, "y": 28, "rx": 6, "ry": 26, "kind": "rock" },
+    { "x": 131, "y": 14, "rx": 9, "ry": 9,  "kind": "rock" },
+    { "x": 128, "y": 82, "rx": 6, "ry": 21, "kind": "rock" },
+    { "x": 125, "y": 92, "rx": 8, "ry": 7,  "kind": "rock" },
+
+    // Outcrops on the plain.
+    { "x": 128, "y": 151, "rx": 4, "ry": 3, "kind": "rock" },
+    { "x": 131, "y": 153, "rx": 2, "ry": 2, "kind": "rock" },
+    { "x": 117, "y": 118, "rx": 2, "ry": 2, "kind": "rock" },
+    { "x": 141, "y": 173, "rx": 2, "ry": 3, "kind": "rock" },
+    { "x": 92,  "y": 150, "rx": 3, "ry": 2, "kind": "rock" },
+    { "x": 166, "y": 104, "rx": 3, "ry": 2, "kind": "rock" },
+
+    // Woods: west flank, east flank, and a belt closing the plain to the south.
+    { "x": 66,  "y": 196, "rx": 16, "ry": 12, "kind": "forest" },
+    { "x": 80,  "y": 205, "rx": 10, "ry": 9,  "kind": "forest" },
+    { "x": 190, "y": 62,  "rx": 15, "ry": 11, "kind": "forest" },
+    { "x": 178, "y": 54,  "rx": 9,  "ry": 8,  "kind": "forest" },
+    { "x": 128, "y": 216, "rx": 19, "ry": 8,  "kind": "forest" },
+    { "x": 112, "y": 220, "rx": 9,  "ry": 7,  "kind": "forest" },
+
+    // Further off, for the skyline.
+    { "x": 40,  "y": 52,  "rx": 18, "ry": 14, "kind": "forest" },
+    { "x": 216, "y": 212, "rx": 16, "ry": 13, "kind": "forest" },
+    { "x": 60,  "y": 108, "rx": 5,  "ry": 4,  "kind": "rock" },
+    { "x": 200, "y": 150, "rx": 4,  "ry": 5,  "kind": "rock" }
+  ],
+
+  "teams": 3,
+
+  // Blue humans in the west, red orcs in the east, green elves in the south.
+  "regiments": [
+    { "team": 0, "unit": "human", "x": 204, "y": 222, "faceX": 1,  "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 0, "unit": "human", "x": 204, "y": 290, "faceX": 1,  "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 0, "unit": "human", "x": 196, "y": 222, "faceX": 1,  "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 0, "unit": "human", "x": 196, "y": 290, "faceX": 1,  "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc",   "x": 308, "y": 222, "faceX": -1, "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc",   "x": 308, "y": 290, "faceX": -1, "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc",   "x": 316, "y": 222, "faceX": -1, "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc",   "x": 316, "y": 290, "faceX": -1, "faceY": 0,  "count": 250, "formation": "wide" },
+    { "team": 2, "unit": "elf",   "x": 222, "y": 384, "faceX": 0,  "faceY": -1, "count": 250, "formation": "wide" },
+    { "team": 2, "unit": "elf",   "x": 290, "y": 384, "faceX": 0,  "faceY": -1, "count": 250, "formation": "wide" },
+    { "team": 2, "unit": "elf",   "x": 222, "y": 392, "faceX": 0,  "faceY": -1, "count": 250, "formation": "wide" },
+    { "team": 2, "unit": "elf",   "x": 290, "y": 392, "faceX": 0,  "faceY": -1, "count": 250, "formation": "wide" }
+  ],
+
+  "orders": [
+    { "tick": 1, "regiment": 0, "type": "attackMove", "x": 256, "y": 222 },
+    { "tick": 1, "regiment": 4, "type": "attackMove", "x": 256, "y": 222 },
+    { "tick": 1, "regiment": 8, "type": "formation", "formation": "deep" },
+    { "tick": 300, "regiment": 9, "type": "attackMove", "x": 256, "y": 300 },
+    { "tick": 600, "regiment": 1, "type": "attackMove", "x": 256, "y": 290 },
+    { "tick": 600, "regiment": 5, "type": "attackMove", "x": 256, "y": 290 },
+    { "tick": 1000, "regiment": 2, "type": "move", "x": 232, "y": 150 },
+    { "tick": 1100, "regiment": 10, "type": "formation", "formation": "wedge" },
+    { "tick": 1400, "regiment": 2, "type": "attackMove", "x": 300, "y": 115 },
+    { "tick": 1400, "regiment": 6, "type": "attackMove", "x": 214, "y": 115 },
+    { "tick": 1900, "regiment": 10, "type": "attackMove", "x": 300, "y": 250 },
+    { "tick": 1900, "regiment": 8, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 2500, "regiment": 3, "type": "attackMove", "x": 290, "y": 384 },
+    { "tick": 2500, "regiment": 11, "type": "hold" },
+    { "tick": 3000, "regiment": 7, "type": "attackMove", "x": 210, "y": 250 },
+    { "tick": 3000, "regiment": 11, "type": "formation", "formation": "wide" },
+    { "tick": 3600, "regiment": 0, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 1, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 2, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 3, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 4, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 5, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 6, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 7, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 8, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 9, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 10, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 3600, "regiment": 11, "type": "attackMove", "x": 256, "y": 256 },
+    { "tick": 4300, "regiment": 0, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 1, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 2, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 3, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 4, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 5, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 6, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 7, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 8, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 9, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 10, "type": "attackMove", "x": 256, "y": 330 },
+    { "tick": 4300, "regiment": 11, "type": "attackMove", "x": 256, "y": 330 }
+  ]
+}

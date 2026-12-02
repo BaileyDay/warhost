@@ -11,7 +11,12 @@ namespace Warhost.View
     /// </summary>
     public partial class Main : Node3D
     {
-        private static readonly string[] ScenarioFiles = { "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint" };
+        private static readonly string[] ScenarioFiles =
+        {
+            "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint", "long_war", "benchmark_10k",
+        };
+        private const string ReplayFolder = "user://replays";
+        private const string ReplayFile = ReplayFolder + "/last.json";
         private const int MaxTicksPerFrame = 8;
 
         private SimConfig _config = null!;
@@ -19,6 +24,15 @@ namespace Warhost.View
         private int _scenarioIndex;
         private string _scenarioDescription = "";
         private string[] _teamLabel = System.Array.Empty<string>();      // "Humans", "Orcs", ... per team
+
+        // Replays. Every session is recorded as it goes; F9 writes it out, F10 plays the last one.
+        private string _simJson = "", _unitsJson = "";
+        private ulong _dataFingerprint;
+        private ReplayRecorder _recorder = new ReplayRecorder();
+        private Replay? _playing;               // not null while a replay is being played back
+        private ReplayChecker? _checker;
+        private string _notice = "";            // one-line message shown in the overlay for a few seconds
+        private double _noticeSeconds;
 
         private double _accumulator;
         private bool _paused;
@@ -50,7 +64,9 @@ namespace Warhost.View
 
         public override void _Ready()
         {
-            _config = JsonLoader.LoadConfig(ReadText("res://data/sim.json"), ReadText("res://data/units.json"));
+            _simJson = ReadText("res://data/sim.json");
+            _unitsJson = ReadText("res://data/units.json");
+            _config = JsonLoader.LoadConfig(_simJson, _unitsJson);
             _settings = GameSettings.Load();
             _settings.ApplyDisplay();
 
@@ -74,7 +90,7 @@ namespace Warhost.View
             _overlay = MakeHudLabel(hud, new Vector2(8, 8));
             _help = MakeHudLabel(hud, Vector2.Zero);
             _help.Text = "Left-drag: select   Right-click: move   A + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
-                + "Arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F6: scenario   Esc: settings   F11: fullscreen";
+                + "Arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8: scenario   F9: save replay   F10: play replay   Esc: settings   F11: fullscreen";
             _help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
             _help.GrowVertical = Control.GrowDirection.Begin;
 
@@ -146,12 +162,23 @@ namespace Warhost.View
             return file.GetAsText();
         }
 
-        private void LoadScenario(int index)
+        private void LoadScenario(int index, Replay? replay = null)
         {
             _scenarioIndex = index;
-            ScenarioDef scenario = JsonLoader.LoadScenario(ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json"));
+            string scenarioJson = ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json");
+            ScenarioDef scenario = JsonLoader.LoadScenario(scenarioJson);
+            _dataFingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenarioJson);
             _scenarioDescription = scenario.Description;
             _sim = new Simulation(_config, scenario);
+            _recorder = new ReplayRecorder();
+            _playing = replay;
+            _checker = null;
+            if (replay != null)
+            {
+                // Hand the simulation every recorded order up front. Each carries the tick it runs on.
+                replay.QueueInto(_sim);
+                _checker = new ReplayChecker(replay);
+            }
 
             // Name each side after its faction when all its regiments are of one, else by colour.
             _teamLabel = new string[_sim.TeamCount];
@@ -172,7 +199,7 @@ namespace Warhost.View
             _tickSamples = 0;
             System.Array.Clear(_sequence, 0, _sequence.Length);
             // Scripted scenarios start paused so the setup can be seen first.
-            _paused = scenario.Orders.Length > 0;
+            _paused = scenario.Orders.Length > 0 && replay == null;
 
             _terrain.SetMap(_sim.Map);
             _scenery.Build(_sim.Map);
@@ -221,6 +248,17 @@ namespace Warhost.View
                     _tickSamples++;
                     _soldiers.CollectDeaths(_sim);
                     _blood.Collect(_sim, _rig.Distance);
+                    _recorder.AfterTick(_sim);
+                    if (_checker != null && _playing != null)
+                    {
+                        _checker.AfterTick(_sim);
+                        if (_sim.CurrentTick >= _playing.Ticks || _checker.Diverged)
+                        {
+                            // End of the recording (or it has gone wrong): stop here so the result can be read.
+                            _paused = true;
+                            break;
+                        }
+                    }
                     _accumulator -= tickSeconds;
                     ticks++;
                 }
@@ -240,6 +278,7 @@ namespace Warhost.View
             if (_dragging) _regimentLayer.DragRect = DragRectScreen();
             _regimentLayer.QueueRedraw();
 
+            if (_noticeSeconds > 0) _noticeSeconds -= delta;
             UpdateOverlay();
         }
 
@@ -273,6 +312,14 @@ namespace Warhost.View
             if (selectedCount != 1) text.Append('s');
             AppendSelectedStats(text);
             if (_scenarioDescription.Length > 0) text.Append('\n').Append(_scenarioDescription);
+            if (_playing != null && _checker != null)
+            {
+                text.Append("\nREPLAY  tick ").Append(_sim.CurrentTick).Append(" of ").Append(_playing.Ticks).Append("   ");
+                if (_checker.Diverged) text.Append("DIFFERS from the recording at tick ").Append(_checker.FirstMismatchTick);
+                else text.Append(_checker.Matched).Append(" of ").Append(_playing.CheckTicks.Length).Append(" checks match the recording")
+                    .Append(_checker.Complete ? ": identical" : "");
+            }
+            if (_noticeSeconds > 0) text.Append("\n").Append(_notice);
             _overlay.Text = text.ToString();
         }
 
@@ -403,6 +450,10 @@ namespace Warhost.View
                     case Key.F4: LoadScenario(3); break;
                     case Key.F5: LoadScenario(4); break;
                     case Key.F6: LoadScenario(5); break;
+                    case Key.F7: LoadScenario(6); break;
+                    case Key.F8: LoadScenario(7); break;
+                    case Key.F9: SaveReplay(); break;
+                    case Key.F10: PlayLastReplay(); break;
                 }
             }
         }
@@ -455,8 +506,69 @@ namespace Warhost.View
 
         // ---- orders: the only place the view talks back to the sim ---------------------------------
 
+        private void Notice(string message)
+        {
+            _notice = message;
+            _noticeSeconds = 6.0;
+        }
+
+        // ---- replays ----------------------------------------------------------------------------------
+
+        private void SaveReplay()
+        {
+            if (_playing != null)
+            {
+                Notice("This is a replay already. Start a scenario (F1-F8) to record a new one.");
+                return;
+            }
+            Replay replay = _recorder.Finish(_sim, ScenarioFiles[_scenarioIndex], _dataFingerprint);
+            DirAccess.MakeDirRecursiveAbsolute(ReplayFolder);
+            using FileAccess? file = FileAccess.Open(ReplayFile, FileAccess.ModeFlags.Write);
+            if (file == null)
+            {
+                Notice("Could not save the replay: " + FileAccess.GetOpenError());
+                return;
+            }
+            file.StoreString(replay.ToJson());
+            Notice("Replay saved: " + replay.Commands.Length + " orders over " + replay.Ticks + " ticks. F10 plays it back.   ("
+                + ProjectSettings.GlobalizePath(ReplayFile) + ")");
+        }
+
+        private void PlayLastReplay()
+        {
+            if (!FileAccess.FileExists(ReplayFile))
+            {
+                Notice("No replay saved yet. Press F9 during a battle to save one.");
+                return;
+            }
+            Replay replay;
+            try
+            {
+                replay = Replay.FromJson(ReadText(ReplayFile));
+            }
+            catch (System.Exception e) when (e is System.FormatException || e is System.Text.Json.JsonException
+                || e is System.Collections.Generic.KeyNotFoundException || e is System.InvalidOperationException)
+            {
+                Notice("The saved replay cannot be read: " + e.Message);
+                return;
+            }
+
+            int index = System.Array.IndexOf(ScenarioFiles, replay.Scenario);
+            if (index < 0)
+            {
+                Notice("The saved replay is for a scenario this build does not have: " + replay.Scenario);
+                return;
+            }
+            LoadScenario(index, replay);
+            if (replay.DataFingerprint != _dataFingerprint)
+            {
+                Notice("Warning: this replay was recorded with different tunables or scenario data, so it will not match.");
+            }
+        }
+
         private void Send(Command command)
         {
+            if (_playing != null) return;       // a replay takes no new orders
             command.Tick = _sim.CurrentTick + 1;
             command.Player = (byte)_activeTeam;
             command.Sequence = _sequence[_activeTeam]++;

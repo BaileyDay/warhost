@@ -15,7 +15,8 @@ rules that apply to every change.
 - No menus, art passes, sound, lobbies or matchmaking before M5 is done, unless asked.
 - Do not optimize blindly. Measure with the overlay or the benchmark first and report the numbers.
 
-Milestone status: **M0 done. M1 built, waiting for the owner's review before M2.**
+Milestone status: **M0, M1 and M2 built. Waiting for approval to start M3.** M1's chokepoint
+check is not met (see `data/README.md`); the owner knows and chose not to chase it.
 
 ## Owner decisions that differ from PLAN.md
 
@@ -51,7 +52,8 @@ Milestone status: **M0 done. M1 built, waiting for the owner's review before M2.
 /sim     Pure C# class library (Warhost.Sim). The whole game simulation.
 /view    Godot scenes + C#. Reads sim state, renders, turns input into Commands.
 /net     (M5) Lockstep transport. Moves Commands between clients.
-/tests   xUnit project (Warhost.Tests). Headless sim tests. References /sim only.
+/runner  Console program (Warhost.Runner). Runs the sim with no window: hashes, replays, benchmark.
+/tests   xUnit project (Warhost.Tests). Headless sim tests. References /sim and /runner, never Godot.
 /data    Tunables as JSON, loaded once into integer structs. See data/README.md.
 ```
 
@@ -75,21 +77,26 @@ not game code. It registers the `_mcp_game_helper` autoload in `project.godot`; 
 entry and the `[editor_plugins]` entry in place. The plugin stays off in `--headless` runs.
 
 `Warhost.csproj` (the Godot project, repo root) references `sim/Warhost.Sim.csproj` and
-excludes `sim/**` and `tests/**` from its own sources. `/sim` and `/tests` contain a
-`.gdignore`, so the Godot editor does not scan them.
+excludes `sim/**`, `tests/**` and `runner/**` from its own sources. Those three folders
+contain a `.gdignore`, so the Godot editor does not scan them.
 
 ## Commands
 
 ```
-dotnet test                                  # build everything, run all sim tests
-dotnet build                                 # build sim, tests and the Godot assembly
+dotnet test                                  # build everything, run all sim tests (about 15 s)
+dotnet build                                 # build sim, runner, tests and the Godot assembly
+dotnet run --project runner -c Release -- run long_war --ticks 5200     # print state hashes
+dotnet run --project runner -c Release -- replay some_recording.json     # play a recording, check every hash
+dotnet run --project runner -c Release -- bench                          # 10,000-soldier benchmark
 godot --path .                               # run the game (main scene: view/Main.tscn)
 godot --path . --editor                      # open the editor
 godot --headless --path . --quit-after 30    # smoke-run the main scene without a window
 ```
 
 In the game: F1 battlefield (three armies), F2 sandbox (humans v orcs), F3 to F6 the M1 test
-scenarios (humans on both sides, so equal stats; they start paused), Space pause,
+scenarios (humans on both sides, so equal stats; they start paused), F7 the scripted long
+war, F8 the 10,000-soldier benchmark, F9 save a replay of the session so far, F10 play the
+last saved replay (the overlay shows whether it matches the recording), Space pause,
 `[` `]` speed, Tab switch which side you command, Esc settings, F11 fullscreen. Full key
 list is on screen. Fullscreen needs the game in its own window: it cannot apply while the
 game is embedded in the editor's Game tab.
@@ -134,6 +141,22 @@ Every client must compute bit-identical state from the same commands. In `/sim`:
 `tests/SimPurityTests.cs` scans the `/sim` source and fails on the obvious violations of
 rules 1 to 5 and on any Godot usage. It is a tripwire, not a proof: the rules still apply
 where the scanner cannot see.
+
+## Determinism in practice (M2)
+
+- The state hash (`Simulation.ComputeHash`) covers everything that carries between ticks
+  **except commands still waiting for their tick**. That is deliberate: two machines in
+  step can hold different waiting lists at the same tick, and a replay queues everything
+  up front. Anything new that carries between ticks must be added to the hash.
+- A replay is the scenario name, a fingerprint of the data it was made with, every command
+  as queued (`Simulation.CommandLog`), and the hash every 10 ticks. `ReplayRecorder` makes
+  one, `ReplayChecker` verifies one. The sim's scripted scenario orders are not logged:
+  they are part of the scenario.
+- `tests/DeterminismTests.cs` runs a 5,200-tick three-army war here and in two separate
+  processes and requires identical hashes. If it fails after a change, the change broke
+  determinism: find out why before doing anything else.
+- The sim never looks at a clock. To time it, set `Simulation.Observer`; the runner's
+  `bench` does this to report where the time in a tick goes.
 
 ## Fix (sim/Fix.cs)
 

@@ -50,6 +50,27 @@ These are head-on fights on open ground, which is where elves are weakest: they 
 credit for the elves' speed. Adjusted once from first guesses (orc swing 15 to 16 ticks,
 elf attack 18 to 20) and then left alone.
 
+## M2 results
+
+Measured with the headless runner, optimized build, on the development machine.
+
+Determinism: the scripted `long_war` scenario (three armies, 3,000 soldiers, 5,200 ticks,
+2,380 deaths spread across the whole run) gives the same 521 hashes run after run, in
+separate processes, and in optimized and unoptimized builds.
+
+Benchmark (`bench`, 10,000 soldiers, 1,500 ticks, target under 15 ms a tick):
+
+| | |
+|---|---|
+| Average tick | 2.8 ms |
+| Median | 2.3 ms |
+| 99th percentile | 4.7 ms |
+| Worst tick | 6.0 ms |
+| Average while fighting | 3.2 ms |
+
+Steering is 93% of the time in a tick (2.6 ms of the 2.8). Grid, regiments, combat,
+movement and hashing together are under 0.2 ms. Nothing was optimized for this.
+
 ## M1 tuning record
 
 Plan values kept as written: tick rate 20 Hz, soldier radius 0.4, contact range 0.9,

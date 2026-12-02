@@ -12,7 +12,12 @@ namespace Warhost.View
     {
         private const int FloatsPerInstance = 16;       // 12 for the 3D transform, 4 for custom data
         private const int FirstBodyCapacity = 2048;
-        private const string PeasantScenePath = "res://assets/units/human_peasant.glb";
+
+        private static readonly string[] TeamUnitPaths =
+        {
+            "res://assets/units/human_peasant.gltf",
+            "res://assets/units/orc.gltf",
+        };
 
         /// <summary>When off, the fallen are hidden. They are still recorded, so turning it back on shows them all.</summary>
         public bool ShowDeathMarks = true;
@@ -30,7 +35,7 @@ namespace Warhost.View
 
         public int BodyCount { get { return _bodyCount; } }
 
-        private Mesh _soldierMesh = null!;
+        private Mesh _fallbackMesh = null!;
         private Material _material = null!;
         private Aabb _bounds;
 
@@ -38,7 +43,7 @@ namespace Warhost.View
         {
             foreach (Node child in GetChildren()) child.QueueFree();
 
-            _soldierMesh = LoadUnitMesh(PeasantScenePath) ?? MeshFactory.Soldier();
+            _fallbackMesh = MeshFactory.Soldier();
             _material = new ShaderMaterial
             {
                 Shader = GD.Load<Shader>("res://view/shaders/soldier.gdshader"),
@@ -47,10 +52,12 @@ namespace Warhost.View
             // where thousands of moving instances are just to decide whether to draw them.
             _bounds = new Aabb(new Vector3(-10f, -2f, -10f), new Vector3(mapWidth + 20f, 8f, mapHeight + 20f));
 
+            Mesh humanMesh = LoadUnitMesh(TeamUnitPaths[0]) ?? _fallbackMesh;
+
             _bodyCapacity = FirstBodyCapacity;
             _bodyBuffer = new float[_bodyCapacity * FloatsPerInstance];
             _bodyCount = 0;
-            _bodyMesh = NewMesh(_bodyCapacity);
+            _bodyMesh = NewMesh(_bodyCapacity, humanMesh);
             _bodyMesh.VisibleInstanceCount = 0;
             AddChild(new MultiMeshInstance3D { Multimesh = _bodyMesh, MaterialOverride = _material, Name = "Bodies",
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -59,7 +66,8 @@ namespace Warhost.View
             _teamBuffers = new float[teamCount][];
             for (int t = 0; t < teamCount; t++)
             {
-                _teamMeshes[t] = NewMesh(1024);
+                Mesh teamMesh = (t < TeamUnitPaths.Length ? LoadUnitMesh(TeamUnitPaths[t]) : null) ?? _fallbackMesh;
+                _teamMeshes[t] = NewMesh(1024, teamMesh);
                 _teamBuffers[t] = new float[1024 * FloatsPerInstance];
                 AddChild(new MultiMeshInstance3D { Multimesh = _teamMeshes[t], MaterialOverride = _material, Name = "Team" + t });
             }
@@ -87,13 +95,13 @@ namespace Warhost.View
             return null;
         }
 
-        private MultiMesh NewMesh(int instances)
+        private MultiMesh NewMesh(int instances, Mesh mesh)
         {
             return new MultiMesh
             {
                 TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
                 UseCustomData = true,
-                Mesh = _soldierMesh,
+                Mesh = mesh,
                 InstanceCount = instances,
                 CustomAabb = _bounds,
             };

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Headless runner: runs the simulation with no game window. Used for determinism
+    checks, replay verification and benchmarks. References /sim only, never Godot.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Warhost.Runner</AssemblyName>
+    <RootNamespace>Warhost.Runner</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Configurations>Debug;Release;ExportDebug;ExportRelease</Configurations>
+    <Optimize Condition=" '$(Configuration)' == 'ExportRelease' ">true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../sim/Warhost.Sim.csproj" />
+  </ItemGroup>
+</Project>
