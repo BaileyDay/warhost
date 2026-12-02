@@ -46,6 +46,12 @@ namespace Warhost.Sim
                 c.SlideFactor = Number(root, "slideFactor").Raw;
                 c.FriendPushFactor = Number(root, "friendPushFactor").Raw;
 
+                string style = Text(root, "formationStyle");
+                if (style == "slots") c.FormationStyle = FormationStyle.Slots;
+                else if (style == "fluid") c.FormationStyle = FormationStyle.Fluid;
+                else throw new FormatException("formationStyle must be \"slots\" or \"fluid\"");
+                c.FluidComfort = Number(root, "fluidComfort").Raw;
+                c.FluidSpread = Number(root, "fluidSpread").Raw;
                 c.SlotSpacing = Number(root, "slotSpacing").Raw;
                 c.WideRanks = Int(root, "wideRanks");
                 c.DeepFiles = Int(root, "deepFiles");
@@ -62,6 +68,26 @@ namespace Warhost.Sim
                 c.AttackArcCos = Number(root, "attackArcCos").Raw;
                 c.FlankArcCos = Number(root, "flankArcCos").Raw;
                 c.FlankDamagePercent = Int(root, "flankDamagePercent");
+
+                c.MarchBoost = Number(root, "marchBoost").Raw;
+                c.MarchSafeRange = Number(root, "marchSafeRange").Raw;
+                c.JoinRadius = Number(root, "joinRadius").Raw;
+                c.MusterRegimentSize = Int(root, "musterRegimentSize");
+                c.MaxRegimentSize = Int(root, "maxRegimentSize");
+
+                c.HqHealth = Int(root, "hqHealth");
+                c.BarracksHealth = Int(root, "barracksHealth");
+                c.BuildingDefense = Int(root, "buildingDefense");
+                c.BuildingReach = Number(root, "buildingReach").Raw;
+                c.HqIncome = Int(root, "hqIncomePerSecond");
+                c.MineIncome = Int(root, "mineIncomePerSecond");
+                c.SoldierCost = Int(root, "soldierCost");
+                c.BarracksCost = Int(root, "barracksCost");
+                c.BarracksBuildTicks = Int(root, "barracksBuildTicks");
+                c.BarracksSpawnTicks = Int(root, "barracksSpawnTicks");
+                c.CaptureRadius = Number(root, "captureRadius").Raw;
+                c.CaptureThreshold = Int(root, "captureThreshold");
+                c.CaptureRateCap = Int(root, "captureRateCap");
             }
 
             if (c.TickRate <= 0) throw new FormatException("tickRate must be positive");
@@ -69,6 +95,8 @@ namespace Warhost.Sim
             if (c.WideRanks <= 0 || c.DeepFiles <= 0) throw new FormatException("wideRanks and deepFiles must be positive");
             if (c.SoldierRadius <= 0) throw new FormatException("soldierRadius must be positive");
             if (c.RegimentCapacity > short.MaxValue) throw new FormatException("regimentCapacity is too large");
+            if (c.BarracksSpawnTicks <= 0 || c.CaptureThreshold <= 0 || c.MusterRegimentSize <= 0)
+                throw new FormatException("barracksSpawnTicks, captureThreshold and musterRegimentSize must be positive");
 
             using (JsonDocument doc = JsonDocument.Parse(unitsJson, Options))
             {
@@ -110,6 +138,43 @@ namespace Warhost.Sim
             if (root.TryGetProperty("description", out JsonElement description)) s.Description = description.GetString() ?? "";
             if (root.TryGetProperty("seed", out JsonElement seed)) s.Seed = seed.GetUInt64();
             if (root.TryGetProperty("teams", out JsonElement teams)) s.TeamCount = teams.GetInt32();
+            if (root.TryGetProperty("mapWidth", out _)) s.MapWidth = Int(root, "mapWidth");
+            if (root.TryGetProperty("mapHeight", out _)) s.MapHeight = Int(root, "mapHeight");
+
+            if (root.TryGetProperty("towns", out JsonElement towns))
+            {
+                s.Towns = new TownDef[towns.GetArrayLength()];
+                for (int i = 0; i < s.Towns.Length; i++)
+                {
+                    JsonElement t = towns[i];
+                    TownDef town = default;
+                    town.Team = (byte)Int(t, "team");
+                    town.Unit = t.TryGetProperty("unit", out JsonElement townUnit) ? townUnit.GetString() ?? DefaultUnit : DefaultUnit;
+                    town.X = Number(t, "x");
+                    town.Y = Number(t, "y");
+                    town.FaceX = Int(t, "faceX");
+                    town.FaceY = Int(t, "faceY");
+                    if (town.FaceX * town.FaceX + town.FaceY * town.FaceY != 1)
+                        throw new FormatException("a town must face straight along one axis: faceX, faceY one of (1,0), (-1,0), (0,1), (0,-1)");
+                    town.Gold = t.TryGetProperty("gold", out _) ? Int(t, "gold") : 0;
+                    town.Barracks = t.TryGetProperty("barracks", out _) ? Int(t, "barracks") : 0;
+                    town.Ai = t.TryGetProperty("ai", out JsonElement ai) && ai.GetBoolean();
+                    s.Towns[i] = town;
+                    if (town.Team + 1 > s.TeamCount) s.TeamCount = town.Team + 1;
+                }
+            }
+
+            if (root.TryGetProperty("mines", out JsonElement mines))
+            {
+                s.MineX = new Fix[mines.GetArrayLength()];
+                s.MineY = new Fix[s.MineX.Length];
+                for (int i = 0; i < s.MineX.Length; i++)
+                {
+                    JsonElement m = mines[i];
+                    if (m.GetArrayLength() != 2 || !Fix.TryParse(m[0].GetRawText(), out s.MineX[i]) || !Fix.TryParse(m[1].GetRawText(), out s.MineY[i]))
+                        throw new FormatException("mines entries are [x, y] in world units");
+                }
+            }
 
             List<CellRect> blockedRects = new List<CellRect>();
             if (root.TryGetProperty("blockedCells", out JsonElement blocked))

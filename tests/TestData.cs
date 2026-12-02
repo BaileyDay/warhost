@@ -30,6 +30,14 @@ namespace Warhost.Tests
             return JsonLoader.LoadConfig(File.ReadAllText(DataPath("sim.json")), File.ReadAllText(DataPath("units.json")));
         }
 
+        /// <summary>The shipped tunables, but with the formation style a test needs.</summary>
+        public static SimConfig Config(FormationStyle style)
+        {
+            SimConfig config = Config();
+            config.FormationStyle = style;
+            return config;
+        }
+
         public static ScenarioDef Scenario(string name)
         {
             return JsonLoader.LoadScenario(File.ReadAllText(DataPath("scenarios", name + ".json")));

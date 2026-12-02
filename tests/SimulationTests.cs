@@ -90,7 +90,7 @@ namespace Warhost.Tests
         [Fact]
         public void MoveOrder_RegimentArrivesFormsUpAndHolds()
         {
-            Simulation sim = new Simulation(TestData.Config(), TestData.Duel(100, 100, 400));
+            Simulation sim = new Simulation(TestData.Config(FormationStyle.Slots), TestData.Duel(100, 100, 400));
             sim.Enqueue(Command.Move(1, 0, 0, 0, F(140), F(300), attack: false));
 
             sim.Tick();
@@ -146,7 +146,7 @@ namespace Warhost.Tests
         [Fact]
         public void FormationOrderReshapesTheRegiment()
         {
-            Simulation sim = new Simulation(TestData.Config(), TestData.Duel(200, 200, 400));
+            Simulation sim = new Simulation(TestData.Config(FormationStyle.Slots), TestData.Duel(200, 200, 400));
             Assert.Equal(50, sim.Regiments[0].Columns);
 
             sim.Enqueue(Command.SetFormation(1, 0, 0, 0, Formation.Deep));
@@ -175,7 +175,7 @@ namespace Warhost.Tests
         [Fact]
         public void AboutFace_TurnsOnTheSpotInsteadOfCounterMarching()
         {
-            Simulation sim = new Simulation(TestData.Config(), TestData.Duel(200, 200, 400));
+            Simulation sim = new Simulation(TestData.Config(FormationStyle.Slots), TestData.Duel(200, 200, 400));
             int[] startX = sim.PosX.ToArray(), startY = sim.PosY.ToArray();
 
             // Blue faces +x. Order it straight backwards.
@@ -191,6 +191,102 @@ namespace Warhost.Tests
                 long dx = (long)sim.PosX[i] - startX[i], dy = (long)sim.PosY[i] - startY[i];
                 Assert.True(dx * dx + dy * dy < (long)Fix.OneRaw * Fix.OneRaw, "soldier " + i + " ran across the formation");
             }
+        }
+
+        // ---- fluid formations ----------------------------------------------------------------
+
+        /// <summary>Closest any two living soldiers of a regiment stand to each other, raw Fix.</summary>
+        private static int ClosestPair(Simulation sim, int regiment)
+        {
+            long best = long.MaxValue;
+            for (int a = 0; a < sim.HighWater; a++)
+            {
+                if (!sim.Alive[a] || sim.RegimentOf[a] != regiment) continue;
+                for (int b = a + 1; b < sim.HighWater; b++)
+                {
+                    if (!sim.Alive[b] || sim.RegimentOf[b] != regiment) continue;
+                    long d = Dist2(sim, a, b);
+                    if (d < best) best = d;
+                }
+            }
+            return (int)Fix.SqrtFloor((ulong)best);
+        }
+
+        [Fact]
+        public void Fluid_ARegimentAtRestFillsItsOutlineWithoutCrowding()
+        {
+            Simulation sim = new Simulation(TestData.Config(FormationStyle.Fluid), TestData.Duel(200, 200, 400));
+            TestData.Run(sim, 300);
+            // Everyone inside the outline (to within a hand's breadth)...
+            Assert.True(WorstSlotError(sim, 0) < Fix.OneRaw / 5, "furthest outside the outline: " + WorstSlotError(sim, 0));
+            // ...nobody standing in anybody...
+            Assert.True(ClosestPair(sim, 0) >= 2 * sim.Config.SoldierRadius * 9 / 10, "closest pair: " + ClosestPair(sim, 0));
+            // ...and nobody still shuffling about.
+            long fastest = 0;
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (sim.Team[i] != 0) continue;
+                long v = (long)sim.VelX[i] * sim.VelX[i] + (long)sim.VelY[i] * sim.VelY[i];
+                if (v > fastest) fastest = v;
+            }
+            Assert.True(fastest < 400L * 400L, "a soldier is still moving at " + Fix.SqrtFloor((ulong)fastest) + " raw a tick");
+        }
+
+        [Fact]
+        public void Fluid_SoldiersHaveNoGridToStandOn()
+        {
+            // In a slot formation every soldier of a rank shares one coordinate. In a
+            // fluid one they do not: count the distinct x positions in a 200-strong line.
+            Simulation slots = new Simulation(TestData.Config(FormationStyle.Slots), TestData.Duel(200, 200, 400));
+            Simulation fluid = new Simulation(TestData.Config(FormationStyle.Fluid), TestData.Duel(200, 200, 400));
+            TestData.Run(slots, 200);
+            TestData.Run(fluid, 200);
+            Assert.True(DistinctX(slots) <= 8, "slots: " + DistinctX(slots));
+            Assert.True(DistinctX(fluid) > 100, "fluid: " + DistinctX(fluid));
+        }
+
+        private static int DistinctX(Simulation sim)
+        {
+            HashSet<int> seen = new HashSet<int>();
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (sim.Alive[i] && sim.Team[i] == 0) seen.Add(sim.PosX[i] >> 10);     // to the nearest 1/64 of a metre
+            }
+            return seen.Count;
+        }
+
+        [Fact]
+        public void Fluid_ARegimentMarchesArrivesAndSettles()
+        {
+            Simulation sim = new Simulation(TestData.Config(FormationStyle.Fluid), TestData.Duel(150, 100, 400));
+            sim.Enqueue(Command.Move(1, 0, 0, 0, F(180), F(330), attack: false));
+            TestData.Run(sim, 1100);
+            Regiment reg = sim.Regiments[0];
+            Assert.True(reg.Arrived);
+            Assert.Equal(RegimentMode.Hold, reg.Mode);
+            Assert.Equal(150, sim.AliveCount(0));
+            Assert.True(WorstSlotError(sim, 0) < Fix.OneRaw / 4, "furthest outside the outline: " + WorstSlotError(sim, 0));
+            Assert.True(ClosestPair(sim, 0) >= 2 * sim.Config.SoldierRadius * 9 / 10, "closest pair: " + ClosestPair(sim, 0));
+        }
+
+        [Fact]
+        public void Fluid_ChangingFormationIsQuick()
+        {
+            // Wide to deep. With slots this takes up to 30 seconds, because soldiers must
+            // cross each other to reach particular places. Flowing into a new outline
+            // should be done in well under half that.
+            Simulation sim = new Simulation(TestData.Config(FormationStyle.Fluid), TestData.Duel(200, 200, 400));
+            TestData.Run(sim, 100);
+            sim.Enqueue(Command.SetFormation(0, 0, 0, 0, Formation.Deep));
+            int settledAt = -1;
+            for (int t = 0; t < 600 && settledAt < 0; t++)
+            {
+                sim.Tick();
+                if (t > 5 && WorstSlotError(sim, 0) < Fix.OneRaw / 4) settledAt = t;
+            }
+            Assert.True(settledAt >= 0, "never settled into the new outline");
+            Assert.True(settledAt < 260, "took " + settledAt + " ticks");
+            Assert.Equal(8, sim.Regiments[0].Columns);
         }
 
         // ---- movement and terrain ------------------------------------------------------------

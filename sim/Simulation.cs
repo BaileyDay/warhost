@@ -37,6 +37,7 @@ namespace Warhost.Sim
         private readonly byte[] _team, _unitType;
         private readonly short[] _regiment;
         private readonly bool[] _alive;
+        private readonly bool[] _enRoute;       // a reinforcement still walking to its regiment
         private readonly int[] _target;         // nearest enemy seen last tick, or -1
         private readonly int[] _free;           // stack of dead indices
         private int _freeCount;
@@ -46,6 +47,7 @@ namespace Warhost.Sim
         private readonly int[] _ordinal;        // position in the regiment's index order
         private readonly int[] _newVelX, _newVelY, _pushX, _pushY, _newFaceX, _newFaceY;
         private readonly int[] _contactTarget, _contactDist;
+        private readonly int[] _buildingTarget;    // enemy building within reach, or -1
         private readonly int[] _damage;
 
         // ---- regiments ------------------------------------------------------------------
@@ -71,16 +73,19 @@ namespace Warhost.Sim
 
         // ---- deaths and landed blows this tick, for the view's effects. Output only: -----
         // ---- nothing in the sim reads these back, and they are not part of the hash. ----
-        private readonly int[] _deathX, _deathY;
-        private readonly byte[] _deathTeam;
+        private readonly int[] _deathX, _deathY, _deathFromX, _deathFromY;
+        private readonly byte[] _deathTeam, _deathUnit;
         private int _deathCount;
         private readonly int[] _hitX, _hitY, _hitFromX, _hitFromY;
+        private readonly byte[] _hitUnit;
+        private readonly int[] _lastHitFromX, _lastHitFromY;
         private int _hitCount;
 
         // ---- precomputed per unit type ----------------------------------------------------
         private readonly int[] _unitSpeed;
         private readonly int[] _unitMarchSpeed;
         private readonly int _maxUnitSpeed;
+        private readonly int _boostedMaxSpeed;      // the fastest any soldier can go, march boost included
 
         public Simulation(SimConfig config, ScenarioDef scenario)
         {
@@ -90,7 +95,13 @@ namespace Warhost.Sim
             if (TeamCount < 1 || TeamCount > MaxTeams) throw new ArgumentException("teamCount must be 1.." + MaxTeams);
             if (config.Units.Length == 0) throw new ArgumentException("config has no unit types");
 
-            Map = new MapGrid(config.MapWidthUnits, config.MapHeightUnits, config.CellSizeUnits, scenario.Blocked);
+            // Town plots are terrain, so they have to be known before the map is made.
+            System.Collections.Generic.List<CellRect> hqRects = new System.Collections.Generic.List<CellRect>();
+            CellRect[] blocked = LayOutTowns(scenario, hqRects);
+            Map = new MapGrid(
+                scenario.MapWidth > 0 ? scenario.MapWidth : config.MapWidthUnits,
+                scenario.MapHeight > 0 ? scenario.MapHeight : config.MapHeightUnits,
+                config.CellSizeUnits, blocked);
             _flow = new FlowFieldCache(Map, config.FlowFieldCacheSize);
             _rng = new SimRng(scenario.Seed);
 
@@ -104,6 +115,7 @@ namespace Warhost.Sim
             _team = new byte[n]; _unitType = new byte[n];
             _regiment = new short[n];
             _alive = new bool[n];
+            _enRoute = new bool[n];
             _target = new int[n];
             _free = new int[n];
             _ordinal = new int[n];
@@ -111,11 +123,15 @@ namespace Warhost.Sim
             _pushX = new int[n]; _pushY = new int[n];
             _newFaceX = new int[n]; _newFaceY = new int[n];
             _contactTarget = new int[n]; _contactDist = new int[n];
+            _buildingTarget = new int[n];
             _damage = new int[n];
             _deathX = new int[n]; _deathY = new int[n];
-            _deathTeam = new byte[n];
+            _deathFromX = new int[n]; _deathFromY = new int[n];
+            _deathTeam = new byte[n]; _deathUnit = new byte[n];
             _hitX = new int[n]; _hitY = new int[n];
             _hitFromX = new int[n]; _hitFromY = new int[n];
+            _hitUnit = new byte[n];
+            _lastHitFromX = new int[n]; _lastHitFromY = new int[n];
 
             _regs = new Regiment[config.RegimentCapacity];
 
@@ -128,7 +144,21 @@ namespace Warhost.Sim
                 if (_unitSpeed[u] > _maxUnitSpeed) _maxUnitSpeed = _unitSpeed[u];
             }
 
+            _boostedMaxSpeed = (int)((long)_maxUnitSpeed * (config.MarchBoost > Fix.OneRaw ? config.MarchBoost : Fix.OneRaw) / Fix.OneRaw);
+
             InitGrid();
+            FoundTowns(scenario, hqRects);
+
+            _points = new CapturePoint[scenario.MineX.Length];
+            for (int m = 0; m < _points.Length; m++)
+            {
+                // A mine marked on rock is moved to the nearest open ground.
+                int cell = Map.NearestOpenCell(scenario.MineX[m].Raw >> Map.CellShift, scenario.MineY[m].Raw >> Map.CellShift);
+                _points[m].X = Map.CellCenter(cell % Map.Width);
+                _points[m].Y = Map.CellCenter(cell / Map.Width);
+                _points[m].Owner = -1;
+                _points[m].Taker = -1;
+            }
 
             for (int r = 0; r < scenario.Regiments.Length; r++) SpawnRegiment(scenario.Regiments[r]);
 
@@ -179,10 +209,13 @@ namespace Warhost.Sim
         public ReadOnlySpan<int> FaceX { get { return _faceX; } }
         public ReadOnlySpan<int> FaceY { get { return _faceY; } }
         public ReadOnlySpan<int> Hp { get { return _hp; } }
+        public ReadOnlySpan<int> AttackCooldown { get { return _attackCooldown; } }
         public ReadOnlySpan<byte> Team { get { return _team; } }
         public ReadOnlySpan<byte> UnitType { get { return _unitType; } }
         public ReadOnlySpan<short> RegimentOf { get { return _regiment; } }
         public ReadOnlySpan<bool> Alive { get { return _alive; } }
+        /// <summary>True for a reinforcement that has not yet reached its regiment.</summary>
+        public ReadOnlySpan<bool> EnRoute { get { return _enRoute; } }
         public ReadOnlySpan<Regiment> Regiments { get { return new ReadOnlySpan<Regiment>(_regs, 0, _regCount); } }
 
         /// <summary>Every command queued since the scenario started, in the order queued. What a replay needs.</summary>
@@ -220,7 +253,8 @@ namespace Warhost.Sim
         /// <summary>World position of a soldier's formation slot, raw Fix. For debug drawing.</summary>
         public void GetSlot(int soldier, out int x, out int y)
         {
-            SlotPosition(ref _regs[_regiment[soldier]], _ordinal[soldier], out x, out y);
+            if (Config.FormationStyle == FormationStyle.Fluid) ShapePoint(ref _regs[_regiment[soldier]], _posX[soldier], _posY[soldier], out x, out y);
+            else SlotPosition(ref _regs[_regiment[soldier]], _ordinal[soldier], out x, out y);
         }
 
         // ---- commands -------------------------------------------------------------------------
@@ -263,6 +297,8 @@ namespace Warhost.Sim
             observer?.PhaseDone(TickPhase.Combat);
             Integrate();
             observer?.PhaseDone(TickPhase.Integrate);
+            Economy();
+            observer?.PhaseDone(TickPhase.Economy);
 
             if (_tick % Config.HashInterval == 0)
             {
@@ -308,6 +344,11 @@ namespace Warhost.Sim
 
         private void Apply(ref Command c)
         {
+            if (c.Type >= CommandType.Build)
+            {
+                ApplyEconomyCommand(ref c);
+                return;
+            }
             if (c.Regiment < 0 || c.Regiment >= _regCount) return;
             ref Regiment reg = ref _regs[c.Regiment];
             if (!reg.Alive) return;
@@ -359,23 +400,74 @@ namespace Warhost.Sim
 
         private void SpawnRegiment(RegimentSpawn spawn)
         {
-            if (_regCount >= _regs.Length) throw new InvalidOperationException("regiment capacity exceeded");
             int unit = Config.FindUnit(spawn.Unit);
             if (unit < 0) throw new ArgumentException("unknown unit type '" + spawn.Unit + "'");
             if (spawn.Team >= TeamCount) throw new ArgumentException("regiment team " + spawn.Team + " out of range");
 
-            int id = _regCount++;
+            int id = CreateRegiment(spawn.Team, (byte)unit, spawn.X.Raw, spawn.Y.Raw, spawn.FaceX.Raw, spawn.FaceY.Raw,
+                spawn.Formation, spawn.Mode == RegimentMode.Move ? RegimentMode.Hold : spawn.Mode);
+            if (id < 0) throw new InvalidOperationException("regiment capacity exceeded");
+
+            ref Regiment reg = ref _regs[id];
+            reg.Count = spawn.Count;
+            FormationLayout.Dimensions(reg.Formation, reg.Count, Config.WideRanks, Config.DeepFiles,
+                out reg.Columns, out reg.Rows);
+
+            int radius = Config.SoldierRadius;
+            // In a fluid formation nobody stands exactly on a grid point: start them a
+            // little off, and they settle into an uneven but evenly spread mass.
+            int scatter = Config.FormationStyle == FormationStyle.Fluid ? Config.SlotSpacing * 2 / 5 : 0;
+            for (int k = 0; k < spawn.Count; k++)
+            {
+                SlotPosition(ref reg, k, out int x, out int y);
+                if (scatter > 0)
+                {
+                    x += _rng.NextInt(2 * scatter + 1) - scatter;
+                    y += _rng.NextInt(2 * scatter + 1) - scatter;
+                }
+                x = Clamp(x, radius, Map.WidthRaw - radius);
+                y = Clamp(y, radius, Map.HeightRaw - radius);
+                // Never start a soldier inside terrain: fall back to its exact slot.
+                if (scatter > 0 && Map.IsBlockedCell(x >> Map.CellShift, y >> Map.CellShift))
+                {
+                    SlotPosition(ref reg, k, out x, out y);
+                    x = Clamp(x, radius, Map.WidthRaw - radius);
+                    y = Clamp(y, radius, Map.HeightRaw - radius);
+                }
+                AddSoldier(id, x, y);
+            }
+        }
+
+        /// <summary>
+        /// Starts an empty regiment standing at a point. Reuses the slot of a regiment
+        /// that has been wiped out, lowest first, before taking a new one. Returns -1 if
+        /// there is no room.
+        /// </summary>
+        private int CreateRegiment(byte team, byte unit, int x, int y, int faceX, int faceY, Formation formation, RegimentMode mode)
+        {
+            int id = -1;
+            for (int r = 0; r < _regCount && id < 0; r++)
+            {
+                if (!_regs[r].Alive) id = r;
+            }
+            if (id < 0)
+            {
+                if (_regCount >= _regs.Length) return -1;
+                id = _regCount++;
+            }
+
             ref Regiment reg = ref _regs[id];
             reg = default;
             reg.Alive = true;
-            reg.Team = spawn.Team;
-            reg.UnitType = (byte)unit;
-            reg.Formation = spawn.Formation;
-            reg.Mode = spawn.Mode == RegimentMode.Move ? RegimentMode.Hold : spawn.Mode;
+            reg.Team = team;
+            reg.UnitType = unit;
+            reg.Formation = formation;
+            reg.Mode = mode;
             reg.Arrived = true;
-            reg.AnchorX = spawn.X.Raw;
-            reg.AnchorY = spawn.Y.Raw;
-            Fix.Normalize(spawn.FaceX, spawn.FaceY, out Fix fx, out Fix fy);
+            int radius = Config.SoldierRadius;
+            reg.AnchorX = Clamp(x, radius, Map.WidthRaw - radius);
+            reg.AnchorY = Clamp(y, radius, Map.HeightRaw - radius);
+            Fix.Normalize(Fix.FromRaw(faceX), Fix.FromRaw(faceY), out Fix fx, out Fix fy);
             if (fx.Raw == 0 && fy.Raw == 0) fx = Fix.One;
             reg.FaceX = fx.Raw;
             reg.FaceY = fy.Raw;
@@ -383,34 +475,36 @@ namespace Warhost.Sim
             reg.WantFaceY = fy.Raw;
             reg.TargetX = reg.AnchorX;
             reg.TargetY = reg.AnchorY;
-            reg.TargetCell = Map.CellIndexOf(
-                Clamp(reg.AnchorX, 0, Map.WidthRaw - 1), Clamp(reg.AnchorY, 0, Map.HeightRaw - 1));
-            reg.Count = spawn.Count;
-            FormationLayout.Dimensions(reg.Formation, reg.Count, Config.WideRanks, Config.DeepFiles,
-                out reg.Columns, out reg.Rows);
+            reg.TargetCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
+            reg.CentroidX = reg.AnchorX;
+            reg.CentroidY = reg.AnchorY;
+            reg.MinX = reg.MaxX = reg.AnchorX;
+            reg.MinY = reg.MaxY = reg.AnchorY;
+            reg.Columns = 1;
+            return id;
+        }
 
-            UnitStats stats = Config.Units[unit];
-            int radius = Config.SoldierRadius;
-            for (int k = 0; k < spawn.Count; k++)
-            {
-                int i = AllocateSoldier();
-                SlotPosition(ref reg, k, out int x, out int y);
-                x = Clamp(x, radius, Map.WidthRaw - radius);
-                y = Clamp(y, radius, Map.HeightRaw - radius);
-                _posX[i] = x; _posY[i] = y;
-                _prevX[i] = x; _prevY[i] = y;
-                _velX[i] = 0; _velY[i] = 0;
-                _faceX[i] = reg.FaceX; _faceY[i] = reg.FaceY;
-                _hp[i] = stats.MaxHp;
-                // Stagger the first swing so a whole line does not strike on the same tick.
-                _attackCooldown[i] = _rng.NextInt(stats.CooldownTicks);
-                _team[i] = spawn.Team;
-                _unitType[i] = (byte)unit;
-                _regiment[i] = (short)id;
-                _target[i] = -1;
-                _alive[i] = true;
-                _teamAlive[spawn.Team]++;
-            }
+        /// <summary>Puts one fresh soldier of the regiment's kind at a point. Returns its index.</summary>
+        private int AddSoldier(int regiment, int x, int y)
+        {
+            ref Regiment reg = ref _regs[regiment];
+            UnitStats stats = Config.Units[reg.UnitType];
+            int i = AllocateSoldier();
+            _posX[i] = x; _posY[i] = y;
+            _prevX[i] = x; _prevY[i] = y;
+            _velX[i] = 0; _velY[i] = 0;
+            _faceX[i] = reg.FaceX; _faceY[i] = reg.FaceY;
+            _hp[i] = stats.MaxHp;
+            // Stagger the first swing so a whole line does not strike on the same tick.
+            _attackCooldown[i] = _rng.NextInt(stats.CooldownTicks);
+            _team[i] = reg.Team;
+            _unitType[i] = reg.UnitType;
+            _regiment[i] = (short)regiment;
+            _target[i] = -1;
+            _enRoute[i] = false;
+            _alive[i] = true;
+            _teamAlive[reg.Team]++;
+            return i;
         }
 
         /// <summary>Deterministic slot reuse: most recently freed index first, else a new one.</summary>
@@ -428,7 +522,10 @@ namespace Warhost.Sim
             _free[_freeCount++] = i;
             _deathX[_deathCount] = _posX[i];
             _deathY[_deathCount] = _posY[i];
+            _deathFromX[_deathCount] = _lastHitFromX[i];
+            _deathFromY[_deathCount] = _lastHitFromY[i];
             _deathTeam[_deathCount] = _team[i];
+            _deathUnit[_deathCount] = _unitType[i];
             _deathCount++;
         }
 
@@ -457,7 +554,7 @@ namespace Warhost.Sim
                 h = HashInt(h, _velX[i]); h = HashInt(h, _velY[i]);
                 h = HashInt(h, _faceX[i]); h = HashInt(h, _faceY[i]);
                 h = HashInt(h, _hp[i]); h = HashInt(h, _attackCooldown[i]);
-                h = HashInt(h, _team[i] | (_unitType[i] << 8) | (_regiment[i] << 16));
+                h = HashInt(h, _team[i] | (_unitType[i] << 8) | (_regiment[i] << 16) | (_enRoute[i] ? 1 << 4 : 0));
                 h = HashInt(h, _target[i]);
             }
 
@@ -475,6 +572,8 @@ namespace Warhost.Sim
                 h = HashInt(h, reg.EngagedCount);
                 h = HashInt(h, reg.FocusX); h = HashInt(h, reg.FocusY);
             }
+
+            h = HashEconomy(h);
 
             // Commands still waiting for their tick are deliberately left out. They are not
             // state yet, and two machines in step can hold different waiting lists at the

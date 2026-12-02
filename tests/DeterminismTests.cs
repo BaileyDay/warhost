@@ -119,6 +119,63 @@ namespace Warhost.Tests
         }
 
         [Fact]
+        public void War_WithTheEconomyAndComputerPlayers_IsTheSameInEveryProcess()
+        {
+            // The full match: three towns, mines, barracks, reinforcements, three computer
+            // players giving orders. Two separate processes and this one must agree, and a
+            // recording of it (the computer players' orders included) must replay exactly
+            // with no computer players running at all.
+            const int ticks = 3000;
+            string folder = Path.Combine(Path.GetTempPath(), "warhost-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                string recording = Path.Combine(folder, "war.json");
+                Task<RunnerResult> first = Task.Run(() => Runner("run", "war", "--ticks", ticks.ToString(CultureInfo.InvariantCulture), "--record", recording));
+                Task<RunnerResult> second = Task.Run(() => Runner("run", "war", "--ticks", ticks.ToString(CultureInfo.InvariantCulture)));
+
+                ScenarioDef scenario = TestData.Scenario("war");
+                Simulation sim = new Simulation(TestData.Config(), scenario);
+                AiDirector ai = new AiDirector(scenario);
+                Assert.Equal(3, ai.Count);
+                System.Text.StringBuilder here = new System.Text.StringBuilder();
+                here.Append("0 ").Append(sim.ComputeHash().ToString("X16", CultureInfo.InvariantCulture)).Append('\n');
+                for (int t = 0; t < ticks; t++)
+                {
+                    ai.BeforeTick(sim);
+                    sim.Tick();
+                    if (sim.LastHashTick == sim.CurrentTick)
+                    {
+                        here.Append(sim.CurrentTick.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                            .Append(sim.LastHash.ToString("X16", CultureInfo.InvariantCulture)).Append('\n');
+                    }
+                }
+
+                Assert.Equal(0, first.Result.ExitCode);
+                Assert.Equal(0, second.Result.ExitCode);
+                Assert.True(Normalize(first.Result.Output) == Normalize(second.Result.Output), "two separate processes disagreed");
+                Assert.True(Normalize(first.Result.Output) == here.ToString(), "a separate process disagreed with this one");
+
+                // It was a real game: orders were given, soldiers trained, mines changed hands, men died.
+                Assert.True(sim.CommandLog.Length > 10, "the computer players gave only " + sim.CommandLog.Length + " orders");
+                int owned = 0;
+                foreach (CapturePoint mine in sim.CapturePoints.ToArray()) if (mine.Owner >= 0) owned++;
+                Assert.True(owned >= 3, "only " + owned + " mines were taken");
+                int trained = 0;
+                for (int t = 0; t < 3; t++) trained += sim.AliveCount(t);
+                Assert.True(trained > 900 || sim.HighWater > 1200, "hardly anyone was trained");
+
+                RunnerResult replayed = Runner("replay", recording);
+                Assert.True(replayed.ExitCode == 0, "the recording did not replay: " + replayed.Errors);
+                Assert.Contains("all 300 hash checks matched", replayed.Errors);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
         public void WatchingATickDoesNotChangeIt()
         {
             // The observer used for timing must leave the simulation exactly as it was.
@@ -131,7 +188,7 @@ namespace Warhost.Tests
             TestData.Run(plain, 500);
             TestData.Run(watched, 500);
             Assert.Equal(plain.ComputeHash(), watched.ComputeHash());
-            Assert.Equal(500 * 7, observer.Calls);                      // seven steps a tick
+            Assert.Equal(500 * 8, observer.Calls);                      // eight steps a tick
             Assert.Equal(TickPhase.Hash, observer.Last);
         }
 
@@ -143,7 +200,7 @@ namespace Warhost.Tests
             public void PhaseDone(TickPhase phase)
             {
                 // Each step must report in order.
-                if (Calls > 0) Assert.Equal(((int)Last + 1) % 7, (int)phase);
+                if (Calls > 0) Assert.Equal(((int)Last + 1) % 8, (int)phase);
                 Last = phase;
                 Calls++;
             }

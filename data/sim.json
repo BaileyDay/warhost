@@ -11,7 +11,7 @@
   "cellSize": 2,
 
   "soldierCapacity": 20000,
-  "regimentCapacity": 64,
+  "regimentCapacity": 256,
   "flowFieldCacheSize": 32,
 
   // ---- bodies ----
@@ -23,6 +23,13 @@
   "friendPushFactor": 0.5,
 
   // ---- formations ----
+  // "fluid": a formation is an outline. Soldiers stay inside it, keep their distance from
+  //          each other and move with the regiment, but have no fixed place.
+  // "slots": every soldier has an exact place in a grid.
+  "formationStyle": "fluid",
+  // Fluid only. Friends nearer than fluidComfort ease apart; fluidSpread is how firmly.
+  "fluidComfort": 1.05,
+  "fluidSpread": 0.3,
   "slotSpacing": 1.0,
   "wideRanks": 4,
   "deepFiles": 8,
@@ -40,5 +47,39 @@
   "soldierTurnPerTick": 0.25,
   "attackArcCos": -1.0,
   "flankArcCos": 0.0,
-  "flankDamagePercent": 100
+  "flankDamagePercent": 100,
+
+  // ---- marching and reinforcements ----
+  // A regiment with no enemy within marchSafeRange marches this much faster.
+  "marchBoost": 1.5,
+  "marchSafeRange": 50.0,
+  // A reinforcement joins its regiment's formation once it is this close.
+  "joinRadius": 14.0,
+  // A regiment mustering at home is sent no more soldiers past this size: the barracks starts another.
+  "musterRegimentSize": 250,
+  // A regiment in the field stops receiving reinforcements at this size.
+  "maxRegimentSize": 500,
+
+  // ---- buildings ----
+  "hqHealth": 100000,
+  "barracksHealth": 40000,
+  // Taken off every blow that lands on a building.
+  "buildingDefense": 6,
+  // How close a soldier's centre must be to a building's wall to strike it.
+  "buildingReach": 0.75,
+
+  // ---- economy ----
+  "hqIncomePerSecond": 5,
+  "mineIncomePerSecond": 5,
+  "soldierCost": 5,
+  "barracksCost": 400,
+  "barracksBuildTicks": 400,
+  // Ticks between soldiers leaving a barracks. 5 ticks is four soldiers a second.
+  "barracksSpawnTicks": 5,
+
+  // ---- taking mines ----
+  "captureRadius": 12.0,
+  // Soldier-ticks needed to take a mine. Each soldier on it (up to captureRateCap) adds one a tick.
+  "captureThreshold": 6000,
+  "captureRateCap": 30
 }

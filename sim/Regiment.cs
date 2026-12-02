@@ -37,7 +37,13 @@ namespace Warhost.Sim
         public int FocusX, FocusY;
 
         // ---- derived every tick from the soldiers (not hashed) -------------------------
+        /// <summary>Soldiers in the formation. Reinforcements still walking to it are counted in EnRoute.</summary>
         public int Count;
+        public int EnRoute;
+        /// <summary>No enemy is anywhere near, so the regiment marches at its faster pace.</summary>
+        public bool Marching;
+        /// <summary>How far the anchor moved this tick. Soldiers in a fluid formation move with it.</summary>
+        public int VelX, VelY;
         public int Columns, Rows;
         public int CentroidX, CentroidY;
         public int MinX, MinY, MaxX, MaxY;
@@ -81,7 +87,12 @@ namespace Warhost.Sim
 
             if (formation == Formation.Wide)
             {
-                columns = (count + wideRanks - 1) / wideRanks;
+                // A line is wideRanks deep until it gets very large, then it thickens as it
+                // widens (about sixteen times as wide as deep), or a regiment of a thousand
+                // would be a line a quarter of a kilometre long.
+                int ranks = (int)Fix.SqrtFloor((ulong)(count / 16));
+                if (ranks < wideRanks) ranks = wideRanks;
+                columns = (count + ranks - 1) / ranks;
             }
             else
             {

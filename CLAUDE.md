@@ -15,8 +15,11 @@ rules that apply to every change.
 - No menus, art passes, sound, lobbies or matchmaking before M5 is done, unless asked.
 - Do not optimize blindly. Measure with the overlay or the benchmark first and report the numbers.
 
-Milestone status: **M0, M1 and M2 built. Waiting for approval to start M3.** M1's chokepoint
+Milestone status: **M0 to M3 built. Waiting for approval to start M4.** M1's chokepoint
 check is not met (see `data/README.md`); the owner knows and chose not to chase it.
+
+More than one agent session may be working in this folder at once (it has happened). Before
+committing, look at `git status` and stage only the files you changed: never `git add -A`.
 
 ## Owner decisions that differ from PLAN.md
 
@@ -41,6 +44,19 @@ check is not met (see `data/README.md`); the owner knows and chose not to chase 
   name and a drawn width and height (orcs bulkier, elves slighter). Those are for the
   view only: every soldier has the same body in the sim. Whether factions also differ in
   regiment size is still open.
+- **Base building is "choose what, not where"** (decided before M3). A town has a fixed
+  layout: headquarters in the middle, six plots around it. You order a building and it
+  goes up on the next free plot. Plots block movement from the first tick whether empty,
+  built on or in ruins, so the map never changes and no path ever needs recomputing.
+  Towers, when they come, are the one thing the player will place, on fixed tower spots.
+- **Buildings are gray boxes for now** (the owner asked for placeholders): a gray block
+  with a thin cap in the side's colour. Do not model them until asked.
+- **Maps can be any size.** A scenario may set `mapWidth` and `mapHeight`; the War map is
+  1024 x 1024. Regiments march 1.5 times faster when no enemy is near (`marchBoost`), which
+  is what makes a big map playable.
+- **Formations are fluid by default** (asked for after M3). `formationStyle` in
+  `data/sim.json` is `"fluid"` or `"slots"`; F in the game flips it and restarts the
+  scenario so the two can be compared. PLAN.md 3.6 describes slots.
 - **A settings menu and fullscreen exist** (asked for after M1), despite "no menus before M5".
 - **Do not chase fight balance.** Balance is expected to come from the faction stats, and
   the owner does not want time sunk into tuning fights or adding combat rules to force
@@ -93,9 +109,12 @@ godot --path . --editor                      # open the editor
 godot --headless --path . --quit-after 30    # smoke-run the main scene without a window
 ```
 
-In the game: F1 battlefield (three armies), F2 sandbox (humans v orcs), F3 to F6 the M1 test
-scenarios (humans on both sides, so equal stats; they start paused), F7 the scripted long
-war, F8 the 10,000-soldier benchmark, F9 save a replay of the session so far, F10 play the
+In the game: F1 War (the full match: three towns, you play the humans, the computer plays
+the others), F2 battlefield (three armies, no towns), F3 sandbox (humans v orcs), F4 to F7
+the M1 test scenarios (humans on both sides, so equal stats; they start paused), F8 the
+scripted long war, F12 the 10,000-soldier benchmark. In a match: B builds a barracks,
+T trains 25 soldiers, V switches "keep training" on and off, and the panel at the bottom
+right has the same plus where new soldiers are sent. F9 saves a replay of the session so far, F10 plays the
 last saved replay (the overlay shows whether it matches the recording), Space pause,
 `[` `]` speed, Tab switch which side you command, Esc settings, F11 fullscreen. Full key
 list is on screen. Fullscreen needs the game in its own window: it cannot apply while the
@@ -142,6 +161,33 @@ Every client must compute bit-identical state from the same commands. In `/sim`:
 rules 1 to 5 and on any Godot usage. It is a tripwire, not a proof: the rules still apply
 where the scanner cannot see.
 
+## Towns, gold and reinforcements (M3)
+
+- State lives in `sim/Simulation.Economy.cs`; the types are in `sim/Economy.cs`. The economy
+  step runs once a tick after movement and before the hash. All of it is hashed.
+- **Gold** is paid once a second: a fixed amount from a standing headquarters plus a fixed
+  amount per mine held. A **mine** is taken by standing soldiers on it. Each soldier (up
+  to a cap) adds one a tick toward a threshold; two sides on it at once freeze it; someone
+  else's part-finished capture has to be worn down first.
+- A **barracks** trains one soldier every few ticks, from a paid queue or, with "keep
+  training" on, for as long as there is gold. The soldier appears at the barracks door as
+  a **reinforcement** (`EnRoute`): it walks to its regiment, is not part of the formation
+  until it arrives, and fights only what touches it. That is what makes a supply line
+  something an enemy can cut.
+- By default a barracks **musters** a new regiment in front of the town, starts another
+  when that one is full (`musterRegimentSize`), and stops feeding one that has marched
+  away. The Rally command points it at a regiment in the field instead.
+- Soldiers attack an enemy **building** they are touching when there is no enemy soldier to
+  fight. Buildings do not fight back yet. A side whose headquarters falls is defeated;
+  the last side with one standing wins, and the economy stops.
+- The **computer player** (`sim/Ai/SimpleAi.cs`) is not part of the simulation. It reads
+  the state and queues commands like a person, so its orders are in the command log and
+  a replay runs without it. Whoever hosts the match calls `AiDirector.BeforeTick`.
+  It keeps to the sim's rules (integers, no randomness) so the same position always gives
+  the same orders.
+- A dead regiment's number is reused by the next one created. The view deselects dead
+  regiments every frame for that reason.
+
 ## Determinism in practice (M2)
 
 - The state hash (`Simulation.ComputeHash`) covers everything that carries between ticks
@@ -173,9 +219,15 @@ where the scanner cannot see.
 
 ## How the sim moves and fights (as built in M1)
 
-- A regiment is an anchor point plus a facing. Each soldier's slot is derived every tick
-  from its position in the regiment's index order (rows fill in a snake). Nothing stores
-  a slot.
+- A regiment is an anchor point plus a facing, and its formation gives an outline (a
+  rectangle, or a triangle for a wedge) sized from the head count.
+  - **Fluid style:** a soldier has no place of its own. Inside the outline it moves with
+    the regiment and eases away from friends nearer than `fluidComfort`; outside, it is
+    pulled back to the nearest point of the outline. Friends never block it. Soldiers
+    start scattered off the grid so the mass settles unevenly.
+  - **Slots style:** each soldier's slot is derived every tick from its position in the
+    regiment's index order (rows fill in a snake). Nothing stores a slot.
+  Both share everything else: routing round terrain, engaging, reinforcements.
 - Open ground: the anchor walks straight to the target and soldiers walk to their slots.
   Blocked line: the regiment is `Routing`. Soldiers drop their slots and follow the flow
   field as a column, then re-form once the anchor can see the target.

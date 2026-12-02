@@ -1,0 +1,177 @@
+using Godot;
+using Warhost.Sim;
+
+namespace Warhost.View
+{
+    /// <summary>
+    /// Towns and mines, as gray boxes. Placeholder art on purpose: a building is a gray
+    /// block with a thin cap in its side's colour, an empty plot is a flat slab, a ruin is
+    /// a low dark block, and a mine is a small block inside a ring that takes the colour
+    /// of whoever holds it.
+    ///
+    /// There are only a few dozen of these, so each is an ordinary node. Reads the sim,
+    /// never writes it.
+    /// </summary>
+    public partial class BuildingLayer : Node3D
+    {
+        private const float HqHeight = 9f, BarracksHeight = 5f, RuinHeight = 0.7f, SlabHeight = 0.15f;
+
+        private static readonly Color Gray = new Color(0.55f, 0.55f, 0.57f);
+        private static readonly Color DarkGray = new Color(0.22f, 0.22f, 0.23f);
+        private static readonly Color SlabGray = new Color(0.40f, 0.40f, 0.41f);
+        private static readonly Color Neutral = new Color(0.85f, 0.85f, 0.85f);
+
+        private enum Look { None, Constructing, Standing, Ruin }
+
+        private sealed class Visual
+        {
+            public Node3D? Root;
+            public Look Look;
+            public MeshInstance3D? Body;
+            public float FullHeight;
+        }
+
+        private Visual[] _visuals = System.Array.Empty<Visual>();
+        private StandardMaterial3D[] _mineMaterials = System.Array.Empty<StandardMaterial3D>();
+        private StandardMaterial3D _gray = null!, _dark = null!, _slab = null!;
+        private StandardMaterial3D[] _teamMaterials = System.Array.Empty<StandardMaterial3D>();
+
+        public void Build(Simulation sim)
+        {
+            foreach (Node child in GetChildren()) child.QueueFree();
+
+            _gray = Flat(Gray);
+            _dark = Flat(DarkGray);
+            _slab = Flat(SlabGray);
+            _teamMaterials = new StandardMaterial3D[TeamColors.Body.Length];
+            for (int t = 0; t < _teamMaterials.Length; t++) _teamMaterials[t] = Flat(TeamColors.Body[t]);
+
+            _visuals = new Visual[128];
+            for (int i = 0; i < _visuals.Length; i++) _visuals[i] = new Visual();
+
+            float cell = sim.Map.CellSizeUnits;
+
+            // A slab under every plot, so an empty one still reads as "something goes here".
+            var plots = sim.Plots;
+            for (int p = 0; p < plots.Length; p++)
+            {
+                Plot plot = plots[p];
+                AddBox(this, Centre(plot.CellX, plot.CellY, plot.CellW, plot.CellH, cell, SlabHeight / 2f),
+                    new Vector3(plot.CellW * cell - 0.4f, SlabHeight, plot.CellH * cell - 0.4f), _slab, shadows: false);
+            }
+
+            // Mines: a block of "ore" and a ring marking how close soldiers must stand.
+            var mines = sim.CapturePoints;
+            _mineMaterials = new StandardMaterial3D[mines.Length];
+            float radius = FixView.ToFloat(sim.Config.CaptureRadius);
+            for (int m = 0; m < mines.Length; m++)
+            {
+                Vector3 at = FixView.ToGround(mines[m].X, mines[m].Y);
+                _mineMaterials[m] = new StandardMaterial3D
+                {
+                    AlbedoColor = Neutral,
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                };
+                AddBox(this, at + new Vector3(0f, 0.9f, 0f), new Vector3(3f, 1.8f, 3f), _gray, shadows: true);
+                AddBox(this, at + new Vector3(0f, 2.1f, 0f), new Vector3(3.2f, 0.6f, 3.2f), _mineMaterials[m], shadows: false);
+                AddChild(new MeshInstance3D
+                {
+                    Mesh = new TorusMesh { InnerRadius = radius - 0.35f, OuterRadius = radius, Rings = 64, RingSegments = 4 },
+                    MaterialOverride = _mineMaterials[m],
+                    Position = at + new Vector3(0f, 0.06f, 0f),
+                    Scale = new Vector3(1f, 0.15f, 1f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+            }
+
+            Refresh(sim);
+        }
+
+        /// <summary>Call every frame: buildings appear, rise, and fall as the sim says.</summary>
+        public void Refresh(Simulation sim)
+        {
+            float cell = sim.Map.CellSizeUnits;
+            var buildings = sim.Buildings;
+            var plots = sim.Plots;
+
+            for (int id = 0; id < buildings.Length && id < _visuals.Length; id++)
+            {
+                Building b = buildings[id];
+                Look want = !b.Alive ? Look.Ruin : b.BuildTicksLeft > 0 ? Look.Constructing : Look.Standing;
+                // A ruin that has been built over is gone.
+                if (!b.Alive && b.Plot >= 0 && plots[b.Plot].Building != id) want = Look.None;
+
+                Visual v = _visuals[id];
+                if (v.Look != want)
+                {
+                    v.Root?.QueueFree();
+                    v.Root = null;
+                    v.Body = null;
+                    v.Look = want;
+                    if (want != Look.None) Make(v, b, cell);
+                }
+
+                if (want == Look.Constructing && v.Body != null)
+                {
+                    // Rises out of the ground as it is built.
+                    float total = sim.Config.BarracksBuildTicks;
+                    float done = Mathf.Clamp(1f - b.BuildTicksLeft / total, 0.05f, 1f);
+                    v.Body.Scale = new Vector3(1f, done, 1f);
+                    v.Body.Position = new Vector3(0f, v.FullHeight * done / 2f, 0f);
+                }
+            }
+
+            var mines = sim.CapturePoints;
+            for (int m = 0; m < mines.Length && m < _mineMaterials.Length; m++)
+            {
+                _mineMaterials[m].AlbedoColor = mines[m].Owner >= 0 ? TeamColors.Body[mines[m].Owner] : Neutral;
+            }
+        }
+
+        private void Make(Visual v, Building b, float cell)
+        {
+            float width = b.CellW * cell - 1.2f, depth = b.CellH * cell - 1.2f;
+            Node3D root = new Node3D { Position = Centre(b.CellX, b.CellY, b.CellW, b.CellH, cell, 0f) };
+            AddChild(root);
+            v.Root = root;
+
+            if (v.Look == Look.Ruin)
+            {
+                AddBox(root, new Vector3(0f, RuinHeight / 2f, 0f), new Vector3(width, RuinHeight, depth), _dark, shadows: true);
+                return;
+            }
+
+            float height = b.Kind == BuildingKind.Headquarters ? HqHeight : BarracksHeight;
+            v.FullHeight = height;
+            v.Body = AddBox(root, new Vector3(0f, height / 2f, 0f), new Vector3(width, height, depth), _gray, shadows: true);
+            if (v.Look == Look.Standing)
+            {
+                // The only colour on it: a cap showing whose it is.
+                AddBox(root, new Vector3(0f, height + 0.25f, 0f), new Vector3(width + 0.3f, 0.5f, depth + 0.3f), _teamMaterials[b.Team], shadows: false);
+            }
+        }
+
+        private static Vector3 Centre(int cellX, int cellY, int cellW, int cellH, float cell, float height)
+        {
+            return new Vector3((cellX + cellW / 2f) * cell, height, (cellY + cellH / 2f) * cell);
+        }
+
+        private static MeshInstance3D AddBox(Node parent, Vector3 position, Vector3 size, Material material, bool shadows)
+        {
+            MeshInstance3D box = new MeshInstance3D
+            {
+                Mesh = new BoxMesh { Size = size },
+                MaterialOverride = material,
+                Position = position,
+                CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            parent.AddChild(box);
+            return box;
+        }
+
+        private static StandardMaterial3D Flat(Color colour)
+        {
+            return new StandardMaterial3D { AlbedoColor = colour, Roughness = 0.9f };
+        }
+    }
+}

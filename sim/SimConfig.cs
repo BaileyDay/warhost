@@ -41,6 +41,18 @@ namespace Warhost.Sim
         }
     }
 
+    public enum FormationStyle : byte
+    {
+        /// <summary>Every soldier has an exact place in a grid. Drilled, rigid.</summary>
+        Slots = 0,
+        /// <summary>
+        /// The formation is only an outline. Soldiers stay inside it, keep a comfortable
+        /// distance from each other and move with the regiment, but have no place of
+        /// their own.
+        /// </summary>
+        Fluid = 1,
+    }
+
     /// <summary>
     /// Every tunable the sim uses, as integers or raw Fix values. Built once by
     /// <see cref="JsonLoader"/> from /data and never changed during a match.
@@ -69,6 +81,12 @@ namespace Warhost.Sim
         public int FriendPushFactor;
 
         // Formations
+        /// <summary>How soldiers hold a formation: each in an exact slot, or flowing inside an outline.</summary>
+        public FormationStyle FormationStyle;
+        /// <summary>Fluid only: friends closer than this ease apart, which is what spreads a regiment through its outline.</summary>
+        public int FluidComfort;
+        /// <summary>Fluid only: how strongly they ease apart.</summary>
+        public int FluidSpread;
         public int SlotSpacing;
         public int WideRanks;
         public int DeepFiles;
@@ -87,6 +105,28 @@ namespace Warhost.Sim
         public int AttackArcCos;
         public int FlankArcCos;
         public int FlankDamagePercent;
+
+        // Marching and reinforcements
+        public int MarchBoost;
+        public int MarchSafeRange;
+        public int JoinRadius;
+        public int MusterRegimentSize;
+        public int MaxRegimentSize;
+
+        // Buildings and economy
+        public int HqHealth;
+        public int BarracksHealth;
+        public int BuildingDefense;
+        public int BuildingReach;
+        public int HqIncome;
+        public int MineIncome;
+        public int SoldierCost;
+        public int BarracksCost;
+        public int BarracksBuildTicks;
+        public int BarracksSpawnTicks;
+        public int CaptureRadius;
+        public int CaptureThreshold;
+        public int CaptureRateCap;
 
         public UnitStats[] Units = System.Array.Empty<UnitStats>();
 

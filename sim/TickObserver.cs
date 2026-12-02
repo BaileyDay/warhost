@@ -9,7 +9,8 @@ namespace Warhost.Sim
         Steering = 3,
         Combat = 4,
         Integrate = 5,
-        Hash = 6,
+        Economy = 6,
+        Hash = 7,
     }
 
     /// <summary>

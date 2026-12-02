@@ -4,7 +4,7 @@ render_mode diffuse_lambert, specular_disabled;
 // The battlefield floor. Colour comes from layered noise in world space (so it never
 // tiles or stretches), darkened to bare earth under woods and to scree around rock.
 
-// Red = woodland, green = rock, one texel per map cell.
+// Red = woodland, green = rock, blue = town ground. One texel per map cell.
 uniform sampler2D terrain_kinds : filter_linear, repeat_disable, hint_default_black;
 uniform vec2 map_size = vec2(512.0, 512.0);
 
@@ -72,11 +72,13 @@ void fragment() {
 	colour = mix(colour, earth, smoothstep(0.60, 0.70, medium * 0.5 + broad * 0.5) * 0.65);
 
 	vec2 uv = p / map_size;
-	vec2 kinds = texture(terrain_kinds, uv).rg;
+	vec3 kinds = texture(terrain_kinds, uv).rgb;
 	// Break up the straight cell edges with a little noise.
 	float ragged = (medium - 0.5) * 0.5;
 	colour = mix(colour, forest_floor, smoothstep(0.25, 0.75, kinds.r + ragged) * 0.85);
 	colour = mix(colour, scree, smoothstep(0.25, 0.75, kinds.g + ragged) * 0.85);
+	// Trodden earth in and around a town.
+	colour = mix(colour, earth * 1.1, smoothstep(0.25, 0.75, kinds.b + ragged) * 0.9);
 
 	colour *= 0.92 + 0.16 * fine;
 	ALBEDO = colour;

@@ -203,6 +203,8 @@ namespace Warhost.Sim
         Rock = 1,
         /// <summary>Impassable woodland.</summary>
         Forest = 2,
+        /// <summary>A building plot in a town: impassable whether empty, built on or in ruins.</summary>
+        Plot = 3,
     }
 
     /// <summary>A rectangle of blocked cells: top-left cell, size in cells, and what it is made of.</summary>

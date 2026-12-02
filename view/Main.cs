@@ -11,10 +11,14 @@ namespace Warhost.View
     /// </summary>
     public partial class Main : Node3D
     {
+        // F1 to F8 load the first eight. F12 loads the last (the benchmark).
         private static readonly string[] ScenarioFiles =
         {
-            "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint", "long_war", "benchmark_10k",
+            "war", "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint", "long_war", "benchmark_10k",
         };
+        /// <summary>In a match with towns, the side the person plays. The computer plays the rest.</summary>
+        private const int HumanTeam = 0;
+        private const int TrainBatch = 25;
         private const string ReplayFolder = "user://replays";
         private const string ReplayFile = ReplayFolder + "/last.json";
         private const int MaxTicksPerFrame = 8;
@@ -28,6 +32,7 @@ namespace Warhost.View
         // Replays. Every session is recorded as it goes; F9 writes it out, F10 plays the last one.
         private string _simJson = "", _unitsJson = "";
         private ulong _dataFingerprint;
+        private FormationStyle _styleInFiles;
         private ReplayRecorder _recorder = new ReplayRecorder();
         private Replay? _playing;               // not null while a replay is being played back
         private ReplayChecker? _checker;
@@ -43,6 +48,13 @@ namespace Warhost.View
         private SceneryLayer _scenery = null!;
         private SoldierLayer _soldiers = null!;
         private BloodLayer _blood = null!;
+        private BuildingLayer _buildings = null!;
+        private AiDirector? _ai;
+
+        // The town panel: gold, and the few things a town can be told to do.
+        private PanelContainer _townPanel = null!;
+        private Label _townLabel = null!, _banner = null!;
+        private Button _buildButton = null!, _trainButton = null!, _autoButton = null!, _rallyButton = null!, _homeButton = null!;
         private RegimentOverlay _regimentLayer = null!;
         private Label _overlay = null!;
         private Label _help = null!;
@@ -67,6 +79,7 @@ namespace Warhost.View
             _simJson = ReadText("res://data/sim.json");
             _unitsJson = ReadText("res://data/units.json");
             _config = JsonLoader.LoadConfig(_simJson, _unitsJson);
+            _styleInFiles = _config.FormationStyle;
             _settings = GameSettings.Load();
             _settings.ApplyDisplay();
 
@@ -74,9 +87,11 @@ namespace Warhost.View
             _scenery = new SceneryLayer { Name = "Scenery" };
             _soldiers = new SoldierLayer { Name = "Soldiers" };
             _blood = new BloodLayer { Name = "Blood" };
+            _buildings = new BuildingLayer { Name = "Buildings" };
             _rig = new CameraRig { Name = "CameraRig" };
             AddChild(_terrain);
             AddChild(_scenery);
+            AddChild(_buildings);
             AddChild(_blood);
             AddChild(_soldiers);
             AddChild(_rig);
@@ -90,7 +105,8 @@ namespace Warhost.View
             _overlay = MakeHudLabel(hud, new Vector2(8, 8));
             _help = MakeHudLabel(hud, Vector2.Zero);
             _help.Text = "Left-drag: select   Right-click: move   A + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
-                + "Arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8: scenario   F9: save replay   F10: play replay   Esc: settings   F11: fullscreen";
+                + "Arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8, F12: scenario   F9: save replay   F10: play replay   Esc: settings   F11: fullscreen\n"
+                + "Town:  B: build barracks   T: train 25   V: auto-train on/off        F: switch formation style (fluid / slots)";
             _help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
             _help.GrowVertical = Control.GrowDirection.Begin;
 
@@ -100,6 +116,8 @@ namespace Warhost.View
             settingsButton.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 8);
             settingsButton.GrowHorizontal = Control.GrowDirection.Begin;
             settingsButton.Pressed += ToggleMenu;
+
+            BuildTownPanel(hud);
 
             _menu = new SettingsMenu { Name = "SettingsMenu" };
             AddChild(_menu);
@@ -167,9 +185,17 @@ namespace Warhost.View
             _scenarioIndex = index;
             string scenarioJson = ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json");
             ScenarioDef scenario = JsonLoader.LoadScenario(scenarioJson);
-            _dataFingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenarioJson);
+            // Normally the same fingerprint the headless runner computes. If the formation
+            // style has been flipped in the game (F), it no longer matches the files, and a
+            // replay recorded now must not be mistaken for one made with them.
+            _dataFingerprint = _config.FormationStyle == _styleInFiles
+                ? Replay.Fingerprint(_simJson, _unitsJson, scenarioJson)
+                : Replay.Fingerprint(_simJson, _unitsJson, scenarioJson, _config.FormationStyle.ToString());
             _scenarioDescription = scenario.Description;
             _sim = new Simulation(_config, scenario);
+            // The computer plays every side marked for it except the person's. A replay
+            // needs none: the computer's orders are already in the recording.
+            _ai = replay == null && scenario.Towns.Length > 0 ? new AiDirector(scenario, HumanTeam) : null;
             _recorder = new ReplayRecorder();
             _playing = replay;
             _checker = null;
@@ -203,8 +229,11 @@ namespace Warhost.View
 
             _terrain.SetMap(_sim.Map);
             _scenery.Build(_sim.Map);
-            _soldiers.Build(_sim.TeamCount, _config.MapWidthUnits, _config.MapHeightUnits);
-            _blood.Build(_config.MapWidthUnits, _config.MapHeightUnits);
+            float mapWidth = _sim.Map.Width * _sim.Map.CellSizeUnits, mapHeight = _sim.Map.Height * _sim.Map.CellSizeUnits;
+            _soldiers.Build(_sim.TeamCount, mapWidth, mapHeight);
+            _blood.Build(mapWidth, mapHeight);
+            _buildings.Build(_sim);
+            _townPanel.Visible = _sim.TeamInfo(HumanTeam).HasTown;
             _regimentLayer.Sim = _sim;
             _regimentLayer.Selected = _selected;
             FrameCameraOnArmies();
@@ -213,17 +242,25 @@ namespace Warhost.View
         private void FrameCameraOnArmies()
         {
             Vector3 min = new Vector3(float.MaxValue, 0f, float.MaxValue), max = new Vector3(float.MinValue, 0f, float.MinValue);
+            // In a match, start looking at your own town. Otherwise, at everyone.
+            TeamState mine = _sim.TeamInfo(HumanTeam);
             var regiments = _sim.Regiments;
             for (int r = 0; r < regiments.Length; r++)
             {
-                if (!regiments[r].Alive) continue;
+                if (!regiments[r].Alive || (mine.HasTown && regiments[r].Team != HumanTeam)) continue;
                 min = min.Min(FixView.ToGround(regiments[r].MinX, regiments[r].MinY));
                 max = max.Max(FixView.ToGround(regiments[r].MaxX, regiments[r].MaxY));
+            }
+            if (mine.HasTown)
+            {
+                Vector3 town = FixView.ToGround(mine.TownX, mine.TownY);
+                min = min.Min(town - new Vector3(45f, 0f, 45f));
+                max = max.Max(town + new Vector3(45f, 0f, 45f));
             }
             if (min.X > max.X)
             {
                 min = Vector3.Zero;
-                max = new Vector3(_config.MapWidthUnits, 0f, _config.MapHeightUnits);
+                max = new Vector3(_sim.Map.Width * _sim.Map.CellSizeUnits, 0f, _sim.Map.Height * _sim.Map.CellSizeUnits);
             }
             Vector2 view = GetViewport().GetVisibleRect().Size;
             _rig.Frame(min, max, view.X / view.Y);
@@ -241,6 +278,7 @@ namespace Warhost.View
                 int ticks = 0;
                 while (_accumulator >= tickSeconds && ticks < MaxTicksPerFrame)
                 {
+                    _ai?.BeforeTick(_sim);
                     _watch.Restart();
                     _sim.Tick();
                     _watch.Stop();
@@ -277,6 +315,15 @@ namespace Warhost.View
             _regimentLayer.DragActive = _dragging;
             if (_dragging) _regimentLayer.DragRect = DragRectScreen();
             _regimentLayer.QueueRedraw();
+
+            _buildings.Refresh(_sim);
+            // A regiment that has been wiped out is no longer selected (its number may be reused).
+            var current = _sim.Regiments;
+            for (int r = 0; r < _selected.Length; r++)
+            {
+                if (_selected[r] && (r >= current.Length || !current[r].Alive || current[r].Team != _activeTeam)) _selected[r] = false;
+            }
+            UpdateTownPanel();
 
             if (_noticeSeconds > 0) _noticeSeconds -= delta;
             UpdateOverlay();
@@ -452,6 +499,17 @@ namespace Warhost.View
                     case Key.F6: LoadScenario(5); break;
                     case Key.F7: LoadScenario(6); break;
                     case Key.F8: LoadScenario(7); break;
+                    case Key.F12: LoadScenario(ScenarioFiles.Length - 1); break;
+                    case Key.F:
+                        // Flip how formations behave and start the scenario again, to compare the two.
+                        _config.FormationStyle = _config.FormationStyle == FormationStyle.Fluid ? FormationStyle.Slots : FormationStyle.Fluid;
+                        LoadScenario(_scenarioIndex);
+                        Notice("Formations: " + (_config.FormationStyle == FormationStyle.Fluid
+                            ? "FLUID (soldiers flow inside an outline)" : "SLOTS (every soldier has an exact place)") + ". Press F to switch back.");
+                        break;
+                    case Key.B: OrderBuildBarracks(); break;
+                    case Key.T: OrderTrain(); break;
+                    case Key.V: OrderToggleAutoTrain(); break;
                     case Key.F9: SaveReplay(); break;
                     case Key.F10: PlayLastReplay(); break;
                 }
@@ -505,6 +563,179 @@ namespace Warhost.View
         }
 
         // ---- orders: the only place the view talks back to the sim ---------------------------------
+
+        // ---- the town ---------------------------------------------------------------------------------
+
+        private void BuildTownPanel(CanvasLayer hud)
+        {
+            _townPanel = new PanelContainer { Name = "Town", Visible = false };
+            hud.AddChild(_townPanel);
+            _townPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 10);
+            _townPanel.GrowHorizontal = Control.GrowDirection.Begin;
+            _townPanel.GrowVertical = Control.GrowDirection.Begin;
+            // Sit above the key help, which runs along the bottom of the screen.
+            _townPanel.OffsetTop -= 76;
+            _townPanel.OffsetBottom -= 76;
+
+            MarginContainer margin = new MarginContainer();
+            foreach (string side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) margin.AddThemeConstantOverride(side, 10);
+            _townPanel.AddChild(margin);
+            VBoxContainer column = new VBoxContainer();
+            column.AddThemeConstantOverride("separation", 6);
+            margin.AddChild(column);
+
+            _townLabel = new Label();
+            _townLabel.AddThemeFontSizeOverride("font_size", 14);
+            column.AddChild(_townLabel);
+
+            HBoxContainer row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            column.AddChild(row);
+            _buildButton = TownButton(row, OrderBuildBarracks);
+            _trainButton = TownButton(row, OrderTrain);
+            _autoButton = TownButton(row, OrderToggleAutoTrain);
+
+            HBoxContainer second = new HBoxContainer();
+            second.AddThemeConstantOverride("separation", 6);
+            column.AddChild(second);
+            _rallyButton = TownButton(second, OrderRallyToSelected);
+            _rallyButton.Text = "Send new soldiers to selected regiment";
+            _homeButton = TownButton(second, OrderRallyHome);
+            _homeButton.Text = "Form up at home";
+
+            _banner = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+            _banner.AddThemeFontSizeOverride("font_size", 56);
+            _banner.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.9f));
+            _banner.AddThemeConstantOverride("shadow_offset_x", 3);
+            _banner.AddThemeConstantOverride("shadow_offset_y", 3);
+            hud.AddChild(_banner);
+            _banner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 120);
+            _banner.GrowHorizontal = Control.GrowDirection.Both;
+        }
+
+        private static Button TownButton(Container row, System.Action pressed)
+        {
+            // Not focusable: Space must stay "pause", never "press the last button I clicked".
+            Button button = new Button { FocusMode = Control.FocusModeEnum.None };
+            button.Pressed += pressed;
+            row.AddChild(button);
+            return button;
+        }
+
+        private void UpdateTownPanel()
+        {
+            TeamState home = _sim.TeamInfo(HumanTeam);
+            if (!home.HasTown)
+            {
+                _banner.Visible = false;
+                return;
+            }
+
+            // The panel always shows the side being commanded (Tab changes it).
+            int team = _activeTeam;
+            int barracks = 0, working = 0, queued = 0;
+            bool auto = false;
+            var buildings = _sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (b.Team != team || b.Kind != BuildingKind.Barracks || !b.Alive) continue;
+                barracks++;
+                if (b.Working) working++;
+                queued += b.Queued;
+                auto |= b.AutoTrain;
+            }
+            int mines = 0;
+            foreach (CapturePoint point in _sim.CapturePoints) if (point.Owner == team) mines++;
+
+            int gold = _sim.Gold(team);
+            _townLabel.Text = _teamLabel[team] + "    Gold " + gold + "  (+" + _sim.IncomePerSecond(team) + " a second)    Mines "
+                + mines + " of " + _sim.CapturePoints.Length + "\nBarracks " + working + (barracks > working ? " (+" + (barracks - working) + " building)" : "")
+                + "    Soldiers " + _sim.AliveCount(team) + (queued > 0 ? "    " + queued + " waiting to train" : "");
+
+            bool canAct = !_sim.IsDefeated(team) && _sim.Winner < 0 && _playing == null;
+            _buildButton.Text = "Build barracks  " + _config.BarracksCost + "  [B]";
+            _buildButton.Disabled = !canAct || gold < _config.BarracksCost || _sim.FreePlots(team) == 0;
+            _trainButton.Text = "Train " + TrainBatch + "  " + (TrainBatch * _config.SoldierCost) + "  [T]";
+            _trainButton.Disabled = !canAct || working == 0 || gold < _config.SoldierCost;
+            _autoButton.Text = "Keep training: " + (auto ? "ON" : "off") + "  [V]";
+            _autoButton.Disabled = !canAct || barracks == 0;
+            bool anySelected = false;
+            for (int r = 0; r < _sim.RegimentCount; r++) anySelected |= _selected[r];
+            _rallyButton.Disabled = !canAct || barracks == 0 || !anySelected;
+            _homeButton.Disabled = !canAct || barracks == 0;
+
+            if (_sim.Winner >= 0)
+            {
+                _banner.Text = _sim.Winner == HumanTeam ? "VICTORY" : "DEFEAT\n" + _teamLabel[_sim.Winner] + " win";
+                _banner.Visible = true;
+            }
+            else if (_sim.IsDefeated(HumanTeam))
+            {
+                _banner.Text = "Your headquarters has fallen";
+                _banner.Visible = true;
+            }
+            else
+            {
+                _banner.Visible = false;
+            }
+        }
+
+        private void OrderBuildBarracks()
+        {
+            if (!_sim.TeamInfo(_activeTeam).HasTown) return;
+            Send(Command.Build(0, 0, 0, BuildingKind.Barracks));
+        }
+
+        /// <summary>Queues a batch at whichever of your barracks has the shortest queue.</summary>
+        private void OrderTrain()
+        {
+            int best = -1;
+            var buildings = _sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (b.Team != _activeTeam || b.Kind != BuildingKind.Barracks || !b.Working) continue;
+                if (best < 0 || b.Queued < buildings[best].Queued) best = id;
+            }
+            if (best >= 0) Send(Command.ToBarracks(0, 0, 0, CommandType.Train, best, TrainBatch));
+        }
+
+        private void OrderToggleAutoTrain()
+        {
+            bool anyOn = false;
+            var buildings = _sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                if (buildings[id].Team == _activeTeam && buildings[id].Kind == BuildingKind.Barracks && buildings[id].Alive) anyOn |= buildings[id].AutoTrain;
+            }
+            ToEveryBarracks(CommandType.AutoTrain, anyOn ? 0 : 1);
+        }
+
+        private void OrderRallyToSelected()
+        {
+            for (int r = 0; r < _sim.RegimentCount; r++)
+            {
+                if (!_selected[r]) continue;
+                ToEveryBarracks(CommandType.Rally, r);
+                return;
+            }
+        }
+
+        private void OrderRallyHome()
+        {
+            ToEveryBarracks(CommandType.Rally, -1);
+        }
+
+        private void ToEveryBarracks(CommandType type, int value)
+        {
+            var buildings = _sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (b.Team == _activeTeam && b.Kind == BuildingKind.Barracks && b.Alive) Send(Command.ToBarracks(0, 0, 0, type, id, value));
+            }
+        }
 
         private void Notice(string message)
         {

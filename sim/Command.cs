@@ -24,6 +24,14 @@ namespace Warhost.Sim
         AttackMove = 2,
         Hold = 3,
         SetFormation = 4,
+        /// <summary>Build on the next free plot. X is the <see cref="BuildingKind"/>.</summary>
+        Build = 5,
+        /// <summary>Pay for soldiers at a barracks. Regiment is the building, X how many.</summary>
+        Train = 6,
+        /// <summary>Tell a barracks to keep training while there is gold. Regiment is the building, X is 1 or 0.</summary>
+        AutoTrain = 7,
+        /// <summary>Tell a barracks where to send soldiers. Regiment is the building, X a regiment or -1 for home.</summary>
+        Rally = 8,
     }
 
     /// <summary>
@@ -63,6 +71,30 @@ namespace Warhost.Sim
             c.Sequence = sequence;
             c.Type = CommandType.Hold;
             c.Regiment = (short)regiment;
+            return c;
+        }
+
+        public static Command Build(int tick, byte player, int sequence, BuildingKind kind)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = CommandType.Build;
+            c.X = (int)kind;
+            return c;
+        }
+
+        /// <summary>For Train, AutoTrain and Rally: an order to one barracks with one number.</summary>
+        public static Command ToBarracks(int tick, byte player, int sequence, CommandType type, int building, int value)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = type;
+            c.Regiment = (short)building;
+            c.X = value;
             return c;
         }
 

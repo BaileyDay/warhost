@@ -25,6 +25,22 @@ namespace Warhost.Sim
         public Formation Formation;
     }
 
+    /// <summary>A side's starting town. Position in world units.</summary>
+    public struct TownDef
+    {
+        public byte Team;
+        /// <summary>The unit type this side's barracks train.</summary>
+        public string Unit;
+        public Fix X, Y;
+        /// <summary>Which way the town faces: (1,0), (-1,0), (0,1) or (0,-1).</summary>
+        public int FaceX, FaceY;
+        public int Gold;
+        /// <summary>Barracks already standing at the start.</summary>
+        public int Barracks;
+        /// <summary>A hint to whoever runs the match that this side is meant to be played by the computer.</summary>
+        public bool Ai;
+    }
+
     /// <summary>A map plus starting forces plus optional scripted orders.</summary>
     public sealed class ScenarioDef
     {
@@ -32,6 +48,11 @@ namespace Warhost.Sim
         public string Description = "";
         public ulong Seed = 1;
         public int TeamCount = 2;
+        /// <summary>Map size in world units. 0 means the default from sim.json.</summary>
+        public int MapWidth, MapHeight;
+        public TownDef[] Towns = Array.Empty<TownDef>();
+        /// <summary>Gold mines, as (x, y) pairs in world units.</summary>
+        public Fix[] MineX = Array.Empty<Fix>(), MineY = Array.Empty<Fix>();
         public CellRect[] Blocked = Array.Empty<CellRect>();
         public RegimentSpawn[] Regiments = Array.Empty<RegimentSpawn>();
         public ScenarioOrder[] Orders = Array.Empty<ScenarioOrder>();

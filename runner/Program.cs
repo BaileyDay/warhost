@@ -101,12 +101,13 @@ namespace Warhost.Runner
 
         private static int RunScenario(GameData data, string scenarioName, int ticks, string? recordTo)
         {
-            Simulation sim = data.Start(scenarioName, out ulong fingerprint);
+            Simulation sim = data.Start(scenarioName, out ulong fingerprint, out AiDirector ai);
             ReplayRecorder recorder = new ReplayRecorder();
 
             Console.WriteLine("0 " + sim.ComputeHash().ToString("X16", CultureInfo.InvariantCulture));
             for (int t = 0; t < ticks; t++)
             {
+                ai.BeforeTick(sim);
                 sim.Tick();
                 recorder.AfterTick(sim);
                 if (sim.LastHashTick == sim.CurrentTick)
@@ -129,6 +130,21 @@ namespace Warhost.Runner
         {
             string text = sim.ScenarioName + ": tick " + sim.CurrentTick + ", alive";
             for (int t = 0; t < sim.TeamCount; t++) text += " " + sim.AliveCount(t);
+            if (sim.Buildings.Length > 0)
+            {
+                text += ", gold";
+                for (int t = 0; t < sim.TeamCount; t++) text += " " + sim.Gold(t);
+                text += ", mines";
+                for (int t = 0; t < sim.TeamCount; t++)
+                {
+                    int held = 0;
+                    foreach (CapturePoint point in sim.CapturePoints) if (point.Owner == t) held++;
+                    text += " " + held;
+                }
+                text += ", headquarters";
+                for (int t = 0; t < sim.TeamCount; t++) text += sim.IsDefeated(t) ? " fallen" : " standing";
+                text += ", winner " + (sim.Winner < 0 ? "none yet" : "team " + sim.Winner);
+            }
             return text + ", final hash " + sim.ComputeHash().ToString("X16", CultureInfo.InvariantCulture);
         }
 
@@ -137,7 +153,8 @@ namespace Warhost.Runner
         private static int PlayReplay(GameData data, string file)
         {
             Replay replay = Replay.FromJson(File.ReadAllText(file));
-            Simulation sim = data.Start(replay.Scenario, out ulong fingerprint);
+            // No AI here: its orders are in the recording like everyone else's.
+            Simulation sim = data.Start(replay.Scenario, out ulong fingerprint, out _);
             if (fingerprint != replay.DataFingerprint)
             {
                 Console.Error.WriteLine("FAILED: this replay was recorded with different tunables or a different version of the scenario.");
@@ -167,7 +184,7 @@ namespace Warhost.Runner
 
         private sealed class PhaseTimer : ITickObserver
         {
-            public readonly long[] Total = new long[7];
+            public readonly long[] Total = new long[8];
             private long _last;
 
             public void StartTick()
@@ -185,7 +202,7 @@ namespace Warhost.Runner
 
         private static int Benchmark(GameData data, string scenarioName, int ticks)
         {
-            Simulation sim = data.Start(scenarioName, out _);
+            Simulation sim = data.Start(scenarioName, out _, out AiDirector ai);
             int soldiers = sim.TotalAlive;
             PhaseTimer timer = new PhaseTimer();
             sim.Observer = timer;
@@ -196,6 +213,7 @@ namespace Warhost.Runner
             int firstLoss = -1;
             for (int t = 0; t < ticks; t++)
             {
+                ai.BeforeTick(sim);
                 long start = Stopwatch.GetTimestamp();
                 timer.StartTick();
                 sim.Tick();
@@ -271,12 +289,15 @@ namespace Warhost.Runner
             return Path.GetFileNameWithoutExtension(PathOf(scenario));
         }
 
-        public Simulation Start(string scenario, out ulong fingerprint)
+        /// <summary>Starts a scenario, with a computer player for every side the scenario marks as one.</summary>
+        public Simulation Start(string scenario, out ulong fingerprint, out AiDirector ai)
         {
             string scenarioJson = File.ReadAllText(PathOf(scenario));
             fingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenarioJson);
             SimConfig config = JsonLoader.LoadConfig(_simJson, _unitsJson);
-            return new Simulation(config, JsonLoader.LoadScenario(scenarioJson));
+            ScenarioDef def = JsonLoader.LoadScenario(scenarioJson);
+            ai = new AiDirector(def);
+            return new Simulation(config, def);
         }
     }
 }

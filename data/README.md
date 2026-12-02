@@ -50,6 +50,45 @@ These are head-on fights on open ground, which is where elves are weakest: they 
 credit for the elves' speed. Adjusted once from first guesses (orc swing 15 to 16 ticks,
 elf attack 18 to 20) and then left alone.
 
+## Formation style
+
+`formationStyle` is `"fluid"` (the default) or `"slots"`.
+
+| | Slots | Fluid |
+|---|---|---|
+| Changing from wide to deep, 200 soldiers | up to 600 ticks (30 s) | under 260 ticks (13 s) |
+| 10,000-soldier benchmark, average tick | 2.9 ms | 3.2 ms |
+| Line vs column, 300 each | line wins, 25 left | line wins, 37 left |
+| Chokepoint, 600 attacking 400 | attackers win, 224 left | attackers win, 281 left |
+
+`fluidComfort` (1.05) is how near friends may stand before easing apart, and
+`fluidSpread` (0.3) how firmly they do. Both are first guesses.
+
+## M3 results
+
+All three "Done when" checks are covered by tests and were run headless.
+
+- **A match can be won and lost.** With one side left idle and the computer on the other,
+  the computer takes the idle side's headquarters in about 6,100 to 6,700 ticks (5 to 6
+  minutes; that test uses a headquarters with a fifth of the normal health). Whichever
+  side is idle is the one that loses.
+- **A full three-way match between computer players reaches a winner.** On the War map
+  the first headquarters falls before tick 12,000 and the match is decided by tick
+  18,000 (15 minutes), inside the 10 to 20 minute target. The elves won that run.
+- **Reinforcements can be cut off.** With an enemy regiment drawn up across the road, 2
+  of 60 reinforcements reached their regiment, and the blockers lost 37 of 150.
+- **Still deterministic with the economy running.** A 3,000-tick War match with three
+  computer players gives identical hashes in three separate runs, and its recording
+  replays exactly with no computer players running.
+
+Tick time on the War map (1024 x 1024, optimized build): average 1.0 ms over a 12,000-tick
+match, worst 6.4 ms. The worst ticks are the ones that work out a new route across the
+larger map.
+
+Economy numbers are first guesses and have not been tuned: headquarters 5 gold a second,
+mine 5 a second, soldier 5 gold, barracks 400 gold and 20 seconds, 4 soldiers a second
+from each barracks, 300 gold to start.
+
 ## M2 results
 
 Measured with the headless runner, optimized build, on the development machine.
@@ -104,9 +143,13 @@ Equal stats on both sides. Run headless; the numbers are deterministic.
 | Scenario | Result |
 |---|---|
 | (a) Line vs column, 300 each | Line wins, 25 left. |
-| (b) Head-on control, 300 each | Near-even: one side wins with 9 left. |
-| (b) Flank attack, 300 each | Flanking side wins, 32 left. |
-| (c) Chokepoint, 600 attacking 400 holding the exit | Attackers win, 244 left. They lose 356 to kill 400. |
+| (b) Head-on control, 300 each | Near-even: 17 against 1 left when the fighting stops. |
+| (b) Flank attack, 300 each | Flanking side ahead, 22 against 5 left when the fighting stops. |
+| (c) Chokepoint, 600 attacking 400 holding the exit | Attackers win, 224 left. They lose 376 to kill 400. |
+
+(Last measured after M3. In two of these the last few survivors on each side end up apart
+and stop fighting: an attack-moving regiment halts at its destination even if enemies
+remain elsewhere.)
 
 (Re-measured after the stat change. The numbers moved a little from the first M1
 measurement because a cooldown off-by-one was fixed at the same time: a 10-tick cooldown

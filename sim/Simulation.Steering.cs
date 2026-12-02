@@ -10,6 +10,8 @@ namespace Warhost.Sim
         private const int GoalSlot = 0;
         private const int GoalEnemy = 1;
         private const int GoalFocus = 2;
+        private const int GoalBuilding = 3;
+        private const int GoalJoin = 4;
 
         /// <summary>Below this distance (about 0.001 units) a soldier counts as "there".</summary>
         private const int ArriveEpsilon = 64;
@@ -23,9 +25,13 @@ namespace Warhost.Sim
             long contact2 = (long)cfg.ContactRange * cfg.ContactRange;
             long awareness2 = (long)cfg.AwarenessRange * cfg.AwarenessRange;
             long leash2 = (long)cfg.HoldLeash * cfg.HoldLeash;
-            int blockRange = separation + _maxUnitSpeed;         // nearer than this can stop a full step
+            int blockRange = separation + _boostedMaxSpeed;      // nearer than this can stop a full step
             long blockRange2 = (long)blockRange * blockRange;
             int maxPush = cfg.SoldierRadius;
+            bool fluid = cfg.FormationStyle == FormationStyle.Fluid;
+            int comfort = cfg.FluidComfort;
+            // How far the neighbour loop needs to look: for blocking, and in a fluid formation for easing apart.
+            long nearRange2 = fluid && comfort > blockRange ? (long)comfort * comfort : blockRange2;
             int focusStop = 2 << Fix.FractionalBits;
             int routeAhead = RouteCost(cfg.AnchorLeadLimit);
             // Within about 8 degrees of straight ahead counts as "dead ahead".
@@ -48,13 +54,32 @@ namespace Warhost.Sim
                 int myTeam = _team[i];
                 int speed = _unitSpeed[_unitType[i]];
 
-                SlotPosition(ref reg, _ordinal[i], out int slotX, out int slotY);
+                // Where this soldier belongs in the formation: its own slot, or in a fluid
+                // formation the nearest point inside the outline (itself, if already inside).
+                int slotX, slotY;
+                if (fluid) ShapePoint(ref reg, px, py, out slotX, out slotY);
+                else SlotPosition(ref reg, _ordinal[i], out slotX, out slotY);
 
                 // ---- 1. what is this soldier trying to reach? ---------------------------
                 int goalKind = GoalSlot;
                 int goalX = slotX, goalY = slotY;
 
-                int chase = reg.MayEngage ? ChaseRange(reg.Mode) : 0;
+                _buildingTarget[i] = -1;
+                bool enRoute = _enRoute[i];
+                if (enRoute)
+                {
+                    // A reinforcement: walk to the regiment. It fights only what touches it.
+                    goalKind = GoalJoin;
+                    goalX = reg.AnchorX;
+                    goalY = reg.AnchorY;
+                    speed = (int)((long)speed * cfg.MarchBoost / Fix.OneRaw);
+                }
+                else if (reg.Marching)
+                {
+                    speed = (int)((long)speed * cfg.MarchBoost / Fix.OneRaw);
+                }
+
+                int chase = reg.MayEngage && !enRoute ? ChaseRange(reg.Mode) : 0;
                 if (chase > 0 && reg.Mode == RegimentMode.Hold)
                 {
                     // Holding: never stray far from the slot, whatever is out there.
@@ -79,6 +104,21 @@ namespace Warhost.Sim
                         reg.EngagedNext++;
                         reg.FocusSumX += goalX;
                         reg.FocusSumY += goalY;
+                    }
+                    else if (_buildingCount > 0)
+                    {
+                        // No soldier to fight: is there an enemy building to pull down?
+                        int building = FindEnemyBuilding(px, py, myTeam, chase, out int wallX, out int wallY, out int wallDist);
+                        if (building >= 0)
+                        {
+                            goalKind = GoalBuilding;
+                            goalX = wallX;
+                            goalY = wallY;
+                            reg.EngagedNext++;
+                            reg.FocusSumX += goalX;
+                            reg.FocusSumY += goalY;
+                            if (wallDist <= cfg.BuildingReach) _buildingTarget[i] = building;
+                        }
                     }
                 }
                 if (goalKind == GoalSlot && reg.Mode == RegimentMode.AttackMove && reg.EngagedCount > 0
@@ -106,7 +146,23 @@ namespace Warhost.Sim
                     dirX = (int)(gx * Fix.OneRaw / goalDist);
                     dirY = (int)(gy * Fix.OneRaw / goalDist);
 
-                    if (goalKind == GoalSlot)
+                    if (goalKind == GoalJoin)
+                    {
+                        want = goalDist < speed ? goalDist : speed;
+                        if (!Map.SegmentClear(px, py, goalX, goalY))
+                        {
+                            // Follow the route to wherever the regiment is, or is going.
+                            FlowField field = _flow.Get(reg.TargetCell);
+                            byte d = field.Direction[(py >> shift) * width + (px >> shift)];
+                            if (d != FlowField.NoDirection)
+                            {
+                                dirX = FlowField.DirX[d];
+                                dirY = FlowField.DirY[d];
+                            }
+                            want = speed;
+                        }
+                    }
+                    else if (goalKind == GoalSlot)
                     {
                         if (reg.Routing)
                         {
@@ -142,11 +198,41 @@ namespace Warhost.Sim
                     }
                     else
                     {
-                        int stop = goalKind == GoalEnemy ? separation : focusStop;
+                        // Stop touching an enemy, with a shoulder against a wall, or short of the general fight.
+                        int stop = goalKind == GoalEnemy ? separation : goalKind == GoalBuilding ? cfg.SoldierRadius : focusStop;
                         int room = goalDist - stop;
                         if (room > 0) want = room < speed ? room : speed;
                     }
                 }
+
+                // A fluid formation: no place of its own to walk to. It moves with the
+                // regiment, plus a pull back toward the outline if it has strayed outside.
+                // Friends do not block it (they flow round each other), enemies still do.
+                bool flowing = false;
+                if (fluid && goalKind == GoalSlot && !reg.Routing && (goalDist <= ArriveEpsilon || shoulderThrough))
+                {
+                    long wantX = reg.VelX, wantY = reg.VelY;
+                    if (goalDist > ArriveEpsilon)
+                    {
+                        int pull = goalDist < speed ? goalDist : speed;
+                        wantX += (long)dirX * pull / Fix.OneRaw;
+                        wantY += (long)dirY * pull / Fix.OneRaw;
+                    }
+                    int length = Isqrt(wantX * wantX + wantY * wantY);
+                    if (length > ArriveEpsilon)
+                    {
+                        dirX = (int)(wantX * Fix.OneRaw / length);
+                        dirY = (int)(wantY * Fix.OneRaw / length);
+                        want = length < speed ? length : speed;
+                    }
+                    else
+                    {
+                        want = 0;
+                    }
+                    flowing = true;
+                    shoulderThrough = false;
+                }
+                long spreadX = 0, spreadY = 0;
 
                 // ---- 3. neighbours: separation, what blocks the way, nearest enemy --------
                 long pushX = 0, pushY = 0;
@@ -180,7 +266,7 @@ namespace Warhost.Sim
                             nearestD2 = d2;
                             nearest = j;
                         }
-                        if (d2 >= blockRange2) continue;
+                        if (d2 >= nearRange2) continue;
 
                         int dist = Isqrt(d2);
                         if (dist < separation)
@@ -196,6 +282,18 @@ namespace Warhost.Sim
                                 pushX -= (long)ndx * overlap / dist;
                                 pushY -= (long)ndy * overlap / dist;
                             }
+                        }
+
+                        if (flowing && !isEnemy)
+                        {
+                            // Too close for comfort: lean away. Summed over neighbours, this
+                            // is what spreads a regiment evenly through its outline.
+                            if (dist < comfort && dist > 0)
+                            {
+                                spreadX -= (long)ndx * (comfort - dist) / dist;
+                                spreadY -= (long)ndy * (comfort - dist) / dist;
+                            }
+                            continue;       // and friends never block a flowing soldier
                         }
 
                         if (want > 0)
@@ -253,6 +351,20 @@ namespace Warhost.Sim
                         long slide = (long)(want - allowed) * cfg.SlideFactor / Fix.OneRaw;
                         vx += tx * slide / Fix.OneRaw;
                         vy += ty * slide / Fix.OneRaw;
+                    }
+                }
+
+                if (flowing)
+                {
+                    vx += spreadX * cfg.FluidSpread / Fix.OneRaw;
+                    vy += spreadY * cfg.FluidSpread / Fix.OneRaw;
+                    // Never faster than the soldier can go, whatever the crowd wants.
+                    long v2 = vx * vx + vy * vy;
+                    if (v2 > (long)speed * speed)
+                    {
+                        int v = Isqrt(v2);
+                        vx = vx * speed / v;
+                        vy = vy * speed / v;
                     }
                 }
 

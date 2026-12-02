@@ -67,6 +67,24 @@ namespace Warhost.View
                     else if (kind == TerrainKind.Rock) kinds.SetPixel(x, y, new Color(0f, 1f, 0f));
                 }
             }
+            // Blue marks town ground: every plot and the streets a few cells around it.
+            for (int y = 0; y < map.Height; y++)
+            {
+                for (int x = 0; x < map.Width; x++)
+                {
+                    if (map.KindAt(x, y) != TerrainKind.Plot) continue;
+                    for (int dy = -4; dy <= 4; dy++)
+                    {
+                        for (int dx = -4; dx <= 4; dx++)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if (nx < 0 || ny < 0 || nx >= map.Width || ny >= map.Height) continue;
+                            Color c = kinds.GetPixel(nx, ny);
+                            if (c.B < 1f) kinds.SetPixel(nx, ny, new Color(c.R, c.G, 1f));
+                        }
+                    }
+                }
+            }
 
             ShaderMaterial material = new ShaderMaterial { Shader = GD.Load<Shader>("res://view/shaders/ground.gdshader") };
             material.SetShaderParameter("terrain_kinds", ImageTexture.CreateFromImage(kinds));
@@ -144,15 +162,70 @@ namespace Warhost.View
                 string shape = reg.Formation == Formation.Wide ? "wide" : reg.Formation == Formation.Deep ? "deep" : "wedge";
                 DrawRect(new Rect2(at.X - 27, at.Y - 11, 54, 22), new Color(0f, 0f, 0f, 0.55f));
                 DrawRect(new Rect2(at.X - 27, at.Y - 11, 4, 22), team);
-                DrawString(font, at + new Vector2(-20, -1), reg.Count + " " + mode, HorizontalAlignment.Left, -1, 12, Colors.White);
+                string head = reg.Count + " " + mode + (reg.EnRoute > 0 ? " +" + reg.EnRoute : "");
+                DrawString(font, at + new Vector2(-20, -1), head, HorizontalAlignment.Left, -1, 12, Colors.White);
                 DrawString(font, at + new Vector2(-20, 9), shape, HorizontalAlignment.Left, -1, 9, new Color(1f, 1f, 1f, 0.7f));
             }
+
+            DrawTowns(font);
 
             if (DragActive)
             {
                 DrawRect(DragRect, new Color(1f, 1f, 1f, 0.12f));
                 DrawRect(DragRect, new Color(1f, 1f, 1f, 0.9f), false, 1f);
             }
+        }
+
+        /// <summary>Health and progress bars over buildings and mines.</summary>
+        private void DrawTowns(Font font)
+        {
+            float cell = Sim!.Map.CellSizeUnits;
+            var buildings = Sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (!b.Alive) continue;
+                Vector3 top = new Vector3((b.CellX + b.CellW / 2f) * cell, b.Kind == BuildingKind.Headquarters ? 12f : 8f, (b.CellY + b.CellH / 2f) * cell);
+                if (!Project(top, out Vector2 at)) continue;
+                Color team = TeamColors.Body[b.Team];
+
+                string name = b.Kind == BuildingKind.Headquarters ? "Headquarters" : "Barracks";
+                if (b.BuildTicksLeft > 0) name += " (building)";
+                else if (b.Kind == BuildingKind.Barracks && b.Queued > 0) name += "  " + b.Queued + " to train";
+                else if (b.Kind == BuildingKind.Barracks && b.AutoTrain) name += "  training";
+                DrawString(font, at + new Vector2(-40, -6), name, HorizontalAlignment.Left, -1, 11, Colors.White);
+
+                if (b.BuildTicksLeft > 0)
+                {
+                    float done = 1f - b.BuildTicksLeft / (float)Sim.Config.BarracksBuildTicks;
+                    Bar(at, done, new Color(0.9f, 0.9f, 0.5f));
+                }
+                else if (b.Hp < b.MaxHp)
+                {
+                    Bar(at, b.Hp / (float)b.MaxHp, team);
+                }
+            }
+
+            var mines = Sim.CapturePoints;
+            for (int m = 0; m < mines.Length; m++)
+            {
+                CapturePoint mine = mines[m];
+                if (!Project(FixView.ToGround(mine.X, mine.Y, 4.5f), out Vector2 at)) continue;
+                string text = "Mine  +" + Sim.Config.MineIncome + "/s";
+                if (mine.Contested) text += "  contested";
+                DrawString(font, at + new Vector2(-34, -6), text, HorizontalAlignment.Left, -1, 11,
+                    mine.Owner >= 0 ? TeamColors.Body[mine.Owner].Lightened(0.35f) : Colors.White);
+                if (mine.Taker >= 0 && mine.Progress > 0)
+                {
+                    Bar(at, mine.Progress / (float)Sim.Config.CaptureThreshold, TeamColors.Body[mine.Taker]);
+                }
+            }
+        }
+
+        private void Bar(Vector2 at, float fraction, Color colour)
+        {
+            DrawRect(new Rect2(at.X - 31, at.Y - 1, 62, 7), new Color(0f, 0f, 0f, 0.7f));
+            DrawRect(new Rect2(at.X - 30, at.Y, 60 * Mathf.Clamp(fraction, 0f, 1f), 5), colour);
         }
 
         private bool Project(Vector3 world, out Vector2 screen)

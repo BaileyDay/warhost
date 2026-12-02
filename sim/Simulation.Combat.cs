@@ -25,7 +25,19 @@ namespace Warhost.Sim
                 }
 
                 int t = _contactTarget[i];
-                if (t < 0) continue;
+                if (t < 0)
+                {
+                    // Nobody to fight, but there may be a wall to hack at.
+                    int building = _buildingTarget[i];
+                    if (building >= 0)
+                    {
+                        UnitStats wielder = cfg.Units[_unitType[i]];
+                        int blow = wielder.Attack - cfg.BuildingDefense;
+                        _buildingDamage[building] += blow < UnitStats.MinimumDamage ? UnitStats.MinimumDamage : blow;
+                        _attackCooldown[i] = wielder.CooldownTicks;
+                    }
+                    continue;
+                }
 
                 long dx = (long)_posX[t] - _posX[i];
                 long dy = (long)_posY[t] - _posY[i];
@@ -55,6 +67,9 @@ namespace Warhost.Sim
                 _hitY[_hitCount] = _posY[t];
                 _hitFromX[_hitCount] = (int)dx;
                 _hitFromY[_hitCount] = (int)dy;
+                _hitUnit[_hitCount] = _unitType[t];
+                _lastHitFromX[t] = (int)dx;
+                _lastHitFromY[t] = (int)dy;
                 _hitCount++;
             }
 
@@ -67,6 +82,8 @@ namespace Warhost.Sim
                 _hp[i] -= damage;
                 if (_hp[i] <= 0) Kill(i);
             }
+
+            ApplyBuildingDamage();
         }
 
         /// <summary>Applies velocity, separation and facing, then keeps everyone on the map and out of walls.</summary>

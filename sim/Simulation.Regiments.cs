@@ -30,6 +30,8 @@ namespace Warhost.Sim
             {
                 ref Regiment reg = ref _regs[r];
                 reg.Count = 0;
+                reg.EnRoute = 0;
+                reg.Marching = true;
                 reg.SumX = 0;
                 reg.SumY = 0;
                 reg.MinX = int.MaxValue;
@@ -43,6 +45,12 @@ namespace Warhost.Sim
             {
                 if (!_alive[i]) continue;
                 ref Regiment reg = ref _regs[_regiment[i]];
+                if (_enRoute[i])
+                {
+                    // Not in the formation yet: no slot, and not part of where the regiment "is".
+                    reg.EnRoute++;
+                    continue;
+                }
                 _ordinal[i] = reg.Count++;
                 int x = _posX[i], y = _posY[i];
                 reg.SumX += x;
@@ -59,8 +67,19 @@ namespace Warhost.Sim
                 if (!reg.Alive) continue;
                 if (reg.Count == 0)
                 {
-                    reg.Alive = false;          // wiped out
-                    reg.EngagedCount = 0;
+                    if (reg.EnRoute == 0 && !IsBeingMustered(r))
+                    {
+                        reg.Alive = false;      // wiped out
+                        reg.EngagedCount = 0;
+                        continue;
+                    }
+                    // Nobody in formation, but soldiers are on their way: it stands where its anchor is.
+                    reg.CentroidX = reg.AnchorX;
+                    reg.CentroidY = reg.AnchorY;
+                    reg.MinX = reg.MaxX = reg.AnchorX;
+                    reg.MinY = reg.MaxY = reg.AnchorY;
+                    reg.Columns = 1;
+                    reg.Rows = 0;
                     continue;
                 }
                 reg.CentroidX = (int)(reg.SumX / reg.Count);
@@ -69,29 +88,52 @@ namespace Warhost.Sim
                     out reg.Columns, out reg.Rows);
             }
 
-            // Which regiments have an enemy regiment near enough to bother searching?
-            // Bounding boxes only: cheap, and it lets a marching army skip target search.
+            // Which regiments have an enemy near enough to bother searching for targets, and
+            // which have none anywhere near and can march at the faster pace? Bounding
+            // boxes only: cheap, and it lets a marching army skip target search entirely.
             int margin = 2 << Fix.FractionalBits;
+            int safe = Config.MarchSafeRange;
+            int shift = Map.CellShift;
             for (int a = 0; a < _regCount; a++)
             {
                 ref Regiment ra = ref _regs[a];
                 if (!ra.Alive) continue;
                 int range = ChaseRange(ra.Mode);
-                if (range <= 0) continue;
-                range += margin;
+                if (range > 0) range += margin;
+
                 for (int b = 0; b < _regCount; b++)
                 {
                     ref Regiment rb = ref _regs[b];
-                    if (!rb.Alive || rb.Team == ra.Team) continue;
+                    if (!rb.Alive || rb.Team == ra.Team || rb.Count == 0) continue;
                     long gapX = Math2.Gap(ra.MinX, ra.MaxX, rb.MinX, rb.MaxX);
                     long gapY = Math2.Gap(ra.MinY, ra.MaxY, rb.MinY, rb.MaxY);
-                    if (gapX <= range && gapY <= range)
-                    {
-                        ra.MayEngage = true;
-                        break;
-                    }
+                    if (gapX <= safe && gapY <= safe) ra.Marching = false;
+                    if (range > 0 && gapX <= range && gapY <= range) ra.MayEngage = true;
+                }
+
+                // Enemy buildings count as something to fight too.
+                for (int id = 0; id < _buildingCount; id++)
+                {
+                    ref Building building = ref _buildings[id];
+                    if (!building.Alive || building.Team == ra.Team) continue;
+                    long gapX = Math2.Gap(ra.MinX, ra.MaxX, building.CellX << shift, (building.CellX + building.CellW) << shift);
+                    long gapY = Math2.Gap(ra.MinY, ra.MaxY, building.CellY << shift, (building.CellY + building.CellH) << shift);
+                    if (gapX <= safe && gapY <= safe) ra.Marching = false;
+                    if (range > 0 && gapX <= range && gapY <= range) ra.MayEngage = true;
                 }
             }
+        }
+
+        /// <summary>True if a barracks is forming this regiment up, so it should not be struck off while empty.</summary>
+        private bool IsBeingMustered(int regiment)
+        {
+            for (int id = 0; id < _buildingCount; id++)
+            {
+                ref Building b = ref _buildings[id];
+                if (b.Working && b.Kind == BuildingKind.Barracks && b.MusterRegiment == regiment && !_teams[b.Team].Defeated
+                    && (b.Queued > 0 || b.AutoTrain)) return true;
+            }
+            return false;
         }
 
         private int ChaseRange(RegimentMode mode)
@@ -104,12 +146,15 @@ namespace Warhost.Sim
         private void MoveAnchor(ref Regiment reg)
         {
             reg.Routing = false;
+            reg.VelX = 0;
+            reg.VelY = 0;
             if (reg.Arrived) return;
 
             long toTargetX = (long)reg.TargetX - reg.AnchorX;
             long toTargetY = (long)reg.TargetY - reg.AnchorY;
             long anchorDist2 = toTargetX * toTargetX + toTargetY * toTargetY;
             int step = _unitMarchSpeed[reg.UnitType];
+            if (reg.Marching) step = (int)((long)step * Config.MarchBoost / Fix.OneRaw);
             int dist = Isqrt(anchorDist2);
 
             int dirX, dirY;
@@ -161,6 +206,8 @@ namespace Warhost.Sim
 
             if (dist <= step)
             {
+                reg.VelX = reg.TargetX - reg.AnchorX;
+                reg.VelY = reg.TargetY - reg.AnchorY;
                 reg.AnchorX = reg.TargetX;
                 reg.AnchorY = reg.TargetY;
                 reg.Arrived = true;
@@ -171,8 +218,10 @@ namespace Warhost.Sim
 
             bool faceIt = dist > (2 << Fix.FractionalBits);     // ignore the last wobble before arrival
 
-            reg.AnchorX += (int)((long)dirX * step / Fix.OneRaw);
-            reg.AnchorY += (int)((long)dirY * step / Fix.OneRaw);
+            reg.VelX = (int)((long)dirX * step / Fix.OneRaw);
+            reg.VelY = (int)((long)dirY * step / Fix.OneRaw);
+            reg.AnchorX += reg.VelX;
+            reg.AnchorY += reg.VelY;
             if (faceIt)
             {
                 reg.WantFaceX = dirX;
@@ -210,6 +259,43 @@ namespace Warhost.Sim
         private int RouteCost(int distance)
         {
             return (int)((long)distance * FlowField.StraightCost >> Map.CellShift);
+        }
+
+        /// <summary>
+        /// Fluid formations: the point inside the regiment's outline nearest to a
+        /// position. A position already inside comes back unchanged.
+        ///
+        /// The outline is a rectangle as wide and deep as the slot grid would be, or for
+        /// a wedge a triangle with its point at the front.
+        /// </summary>
+        private void ShapePoint(ref Regiment reg, int px, int py, out int x, out int y)
+        {
+            long dx = (long)px - reg.AnchorX, dy = (long)py - reg.AnchorY;
+            long rightX = -reg.FaceY, rightY = reg.FaceX;
+            long ahead = (dx * reg.FaceX + dy * reg.FaceY) / Fix.OneRaw;
+            long across = (dx * rightX + dy * rightY) / Fix.OneRaw;
+
+            long halfDepth = (long)reg.Rows * Config.SlotSpacing / 2;
+            long halfWidth = (long)reg.Columns * Config.SlotSpacing / 2;
+
+            long u = ahead > halfDepth ? halfDepth : ahead < -halfDepth ? -halfDepth : ahead;
+            long limit = halfWidth;
+            if (reg.Formation == Formation.Wedge && halfDepth > 0)
+            {
+                // Narrow at the front, full width at the back.
+                limit = halfWidth * (halfDepth - u) / (2 * halfDepth);
+                if (limit < Config.SlotSpacing / 2) limit = Config.SlotSpacing / 2;
+            }
+            long v = across > limit ? limit : across < -limit ? -limit : across;
+
+            if (u == ahead && v == across)
+            {
+                x = px;
+                y = py;
+                return;
+            }
+            x = reg.AnchorX + (int)((reg.FaceX * u + rightX * v) / Fix.OneRaw);
+            y = reg.AnchorY + (int)((reg.FaceY * u + rightY * v) / Fix.OneRaw);
         }
 
         /// <summary>World position of a formation slot, raw Fix.</summary>
