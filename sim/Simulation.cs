@@ -1,0 +1,483 @@
+using System;
+
+namespace Warhost.Sim
+{
+    /// <summary>
+    /// The whole game state and the fixed-order tick that advances it.
+    ///
+    /// Everything outside reads state through the read-only views below and changes it
+    /// only by calling <see cref="Enqueue"/>. Same config + scenario + commands always
+    /// produces the same state, bit for bit.
+    ///
+    /// Tick pipeline (PLAN.md 3.4), in this order and no other:
+    ///   1. apply commands   2. rebuild spatial grid   3. regiment logic
+    ///   4. steering         5. combat                 6. integrate   7. state hash
+    /// </summary>
+    public sealed partial class Simulation
+    {
+        public const int MaxTeams = 4;
+
+        public readonly SimConfig Config;
+        public readonly MapGrid Map;
+        public readonly string ScenarioName;
+        public readonly int TeamCount;
+
+        private readonly FlowFieldCache _flow;
+        private SimRng _rng;
+        private int _tick;
+        private ulong _lastHash;
+        private int _lastHashTick;
+
+        // ---- soldiers: struct of arrays, capacity fixed up front -----------------------
+        private readonly int _capacity;
+        private int _highWater;                 // indices at or above this have never been used
+        private readonly int[] _posX, _posY, _prevX, _prevY, _velX, _velY;
+        private readonly int[] _faceX, _faceY;
+        private readonly int[] _hp, _attackCooldown;
+        private readonly byte[] _team, _unitType;
+        private readonly short[] _regiment;
+        private readonly bool[] _alive;
+        private readonly int[] _target;         // nearest enemy seen last tick, or -1
+        private readonly int[] _free;           // stack of dead indices
+        private int _freeCount;
+        private readonly int[] _teamAlive = new int[MaxTeams];
+
+        // ---- per-tick scratch (never read across ticks, not hashed) ---------------------
+        private readonly int[] _ordinal;        // position in the regiment's index order
+        private readonly int[] _newVelX, _newVelY, _pushX, _pushY, _newFaceX, _newFaceY;
+        private readonly int[] _contactTarget, _contactDist;
+        private readonly int[] _damage;
+
+        // ---- regiments ------------------------------------------------------------------
+        private readonly Regiment[] _regs;
+        private int _regCount;
+
+        // ---- commands ---------------------------------------------------------------------
+        private Command[] _pending = new Command[64];
+        private int _pendingCount;
+        private Command[] _due = new Command[64];
+
+        // ---- deaths and landed blows this tick, for the view's effects. Output only: -----
+        // ---- nothing in the sim reads these back, and they are not part of the hash. ----
+        private readonly int[] _deathX, _deathY;
+        private readonly byte[] _deathTeam;
+        private int _deathCount;
+        private readonly int[] _hitX, _hitY, _hitFromX, _hitFromY;
+        private int _hitCount;
+
+        // ---- precomputed per unit type ----------------------------------------------------
+        private readonly int[] _unitSpeed;
+        private readonly int[] _unitMarchSpeed;
+        private readonly int _maxUnitSpeed;
+
+        public Simulation(SimConfig config, ScenarioDef scenario)
+        {
+            Config = config;
+            ScenarioName = scenario.Name;
+            TeamCount = scenario.TeamCount;
+            if (TeamCount < 1 || TeamCount > MaxTeams) throw new ArgumentException("teamCount must be 1.." + MaxTeams);
+            if (config.Units.Length == 0) throw new ArgumentException("config has no unit types");
+
+            Map = new MapGrid(config.MapWidthUnits, config.MapHeightUnits, config.CellSizeUnits, scenario.Blocked);
+            _flow = new FlowFieldCache(Map, config.FlowFieldCacheSize);
+            _rng = new SimRng(scenario.Seed);
+
+            int n = config.SoldierCapacity;
+            _capacity = n;
+            _posX = new int[n]; _posY = new int[n];
+            _prevX = new int[n]; _prevY = new int[n];
+            _velX = new int[n]; _velY = new int[n];
+            _faceX = new int[n]; _faceY = new int[n];
+            _hp = new int[n]; _attackCooldown = new int[n];
+            _team = new byte[n]; _unitType = new byte[n];
+            _regiment = new short[n];
+            _alive = new bool[n];
+            _target = new int[n];
+            _free = new int[n];
+            _ordinal = new int[n];
+            _newVelX = new int[n]; _newVelY = new int[n];
+            _pushX = new int[n]; _pushY = new int[n];
+            _newFaceX = new int[n]; _newFaceY = new int[n];
+            _contactTarget = new int[n]; _contactDist = new int[n];
+            _damage = new int[n];
+            _deathX = new int[n]; _deathY = new int[n];
+            _deathTeam = new byte[n];
+            _hitX = new int[n]; _hitY = new int[n];
+            _hitFromX = new int[n]; _hitFromY = new int[n];
+
+            _regs = new Regiment[config.RegimentCapacity];
+
+            _unitSpeed = new int[config.Units.Length];
+            _unitMarchSpeed = new int[config.Units.Length];
+            for (int u = 0; u < config.Units.Length; u++)
+            {
+                _unitSpeed[u] = config.Units[u].SpeedPerTick;
+                _unitMarchSpeed[u] = (int)((long)config.Units[u].SpeedPerTick * config.MarchSpeedFactor / Fix.OneRaw);
+                if (_unitSpeed[u] > _maxUnitSpeed) _maxUnitSpeed = _unitSpeed[u];
+            }
+
+            InitGrid();
+
+            for (int r = 0; r < scenario.Regiments.Length; r++) SpawnRegiment(scenario.Regiments[r]);
+
+            for (int o = 0; o < scenario.Orders.Length; o++)
+            {
+                ScenarioOrder order = scenario.Orders[o];
+                if (order.Regiment < 0 || order.Regiment >= _regCount) continue;
+                Command c = default;
+                c.Tick = order.Tick < 1 ? 1 : order.Tick;
+                c.Player = _regs[order.Regiment].Team;
+                c.Sequence = o;
+                c.Type = order.Type;
+                c.Regiment = (short)order.Regiment;
+                c.X = order.X.Raw;
+                c.Y = order.Y.Raw;
+                c.Formation = order.Formation;
+                Enqueue(c);
+            }
+
+            // Fill the derived regiment fields so the view has something sensible to draw
+            // before the first tick.
+            RebuildGrid();
+            UpdateRegimentStats();
+            _lastHash = ComputeHash();
+        }
+
+        // ---- read-only views ----------------------------------------------------------------
+
+        public int CurrentTick { get { return _tick; } }
+        /// <summary>Soldier indices below this may be alive. Check <see cref="Alive"/>.</summary>
+        public int HighWater { get { return _highWater; } }
+        public int Capacity { get { return _capacity; } }
+        public ulong LastHash { get { return _lastHash; } }
+        public int LastHashTick { get { return _lastHashTick; } }
+        public int RegimentCount { get { return _regCount; } }
+        public int FlowFieldBuilds { get { return _flow.BuildCount; } }
+
+        public ReadOnlySpan<int> PosX { get { return _posX; } }
+        public ReadOnlySpan<int> PosY { get { return _posY; } }
+        public ReadOnlySpan<int> PrevX { get { return _prevX; } }
+        public ReadOnlySpan<int> PrevY { get { return _prevY; } }
+        public ReadOnlySpan<int> VelX { get { return _velX; } }
+        public ReadOnlySpan<int> VelY { get { return _velY; } }
+        public ReadOnlySpan<int> FaceX { get { return _faceX; } }
+        public ReadOnlySpan<int> FaceY { get { return _faceY; } }
+        public ReadOnlySpan<int> Hp { get { return _hp; } }
+        public ReadOnlySpan<byte> Team { get { return _team; } }
+        public ReadOnlySpan<byte> UnitType { get { return _unitType; } }
+        public ReadOnlySpan<short> RegimentOf { get { return _regiment; } }
+        public ReadOnlySpan<bool> Alive { get { return _alive; } }
+        public ReadOnlySpan<Regiment> Regiments { get { return new ReadOnlySpan<Regiment>(_regs, 0, _regCount); } }
+
+        public int DeathCount { get { return _deathCount; } }
+        public ReadOnlySpan<int> DeathX { get { return _deathX; } }
+        public ReadOnlySpan<int> DeathY { get { return _deathY; } }
+        public ReadOnlySpan<byte> DeathTeam { get { return _deathTeam; } }
+
+        /// <summary>Blows that landed this tick. At most one per soldier, so never more than Capacity.</summary>
+        public int HitCount { get { return _hitCount; } }
+        /// <summary>Where the soldier who was struck stood.</summary>
+        public ReadOnlySpan<int> HitX { get { return _hitX; } }
+        public ReadOnlySpan<int> HitY { get { return _hitY; } }
+        /// <summary>Vector from the attacker to the victim (not unit length): the way the blow travelled.</summary>
+        public ReadOnlySpan<int> HitFromX { get { return _hitFromX; } }
+        public ReadOnlySpan<int> HitFromY { get { return _hitFromY; } }
+
+        public int AliveCount(int team)
+        {
+            return team >= 0 && team < MaxTeams ? _teamAlive[team] : 0;
+        }
+
+        public int TotalAlive
+        {
+            get
+            {
+                int total = 0;
+                for (int t = 0; t < MaxTeams; t++) total += _teamAlive[t];
+                return total;
+            }
+        }
+
+        /// <summary>World position of a soldier's formation slot, raw Fix. For debug drawing.</summary>
+        public void GetSlot(int soldier, out int x, out int y)
+        {
+            SlotPosition(ref _regs[_regiment[soldier]], _ordinal[soldier], out x, out y);
+        }
+
+        // ---- commands -------------------------------------------------------------------------
+
+        /// <summary>
+        /// Queues a command. It runs at the start of tick <see cref="Command.Tick"/>, or
+        /// the next tick if that one has already passed.
+        /// </summary>
+        public void Enqueue(Command command)
+        {
+            if (command.Tick <= _tick) command.Tick = _tick + 1;
+            if (_pendingCount == _pending.Length) Array.Resize(ref _pending, _pendingCount * 2);
+            _pending[_pendingCount++] = command;
+        }
+
+        // ---- tick -----------------------------------------------------------------------------
+
+        public void Tick()
+        {
+            _tick++;
+            _deathCount = 0;
+            _hitCount = 0;
+
+            ApplyCommands();
+            RebuildGrid();
+            UpdateRegiments();
+            Steer();
+            Combat();
+            Integrate();
+
+            if (_tick % Config.HashInterval == 0)
+            {
+                _lastHash = ComputeHash();
+                _lastHashTick = _tick;
+            }
+        }
+
+        private void ApplyCommands()
+        {
+            int dueCount = 0;
+            int kept = 0;
+            for (int i = 0; i < _pendingCount; i++)
+            {
+                if (_pending[i].Tick == _tick)
+                {
+                    if (dueCount == _due.Length) Array.Resize(ref _due, dueCount * 2);
+                    _due[dueCount++] = _pending[i];
+                }
+                else
+                {
+                    _pending[kept++] = _pending[i];
+                }
+            }
+            _pendingCount = kept;
+
+            // Insertion sort by (player, sequence). All due commands share the same tick.
+            for (int i = 1; i < dueCount; i++)
+            {
+                Command c = _due[i];
+                int j = i - 1;
+                while (j >= 0 && (_due[j].Player > c.Player || (_due[j].Player == c.Player && _due[j].Sequence > c.Sequence)))
+                {
+                    _due[j + 1] = _due[j];
+                    j--;
+                }
+                _due[j + 1] = c;
+            }
+
+            for (int i = 0; i < dueCount; i++) Apply(ref _due[i]);
+        }
+
+        private void Apply(ref Command c)
+        {
+            if (c.Regiment < 0 || c.Regiment >= _regCount) return;
+            ref Regiment reg = ref _regs[c.Regiment];
+            if (!reg.Alive) return;
+            if (reg.Team != c.Player) return;          // a player may only order its own regiments
+
+            switch (c.Type)
+            {
+                case CommandType.Move:
+                case CommandType.AttackMove:
+                {
+                    int radius = Config.SoldierRadius;
+                    int x = Clamp(c.X, radius, Map.WidthRaw - radius);
+                    int y = Clamp(c.Y, radius, Map.HeightRaw - radius);
+                    int cx = x >> Map.CellShift, cy = y >> Map.CellShift;
+                    int cell = cy * Map.Width + cx;
+                    if (Map.IsBlockedIndex(cell))
+                    {
+                        // Ordered onto a wall: go to the nearest open cell instead.
+                        cell = Map.NearestOpenCell(cx, cy);
+                        if (cell < 0) return;
+                        x = Map.CellCenter(cell % Map.Width);
+                        y = Map.CellCenter(cell / Map.Width);
+                    }
+                    reg.TargetX = x;
+                    reg.TargetY = y;
+                    reg.TargetCell = cell;
+                    reg.Arrived = false;
+                    reg.Mode = c.Type == CommandType.AttackMove ? RegimentMode.AttackMove : RegimentMode.Move;
+                    break;
+                }
+                case CommandType.Hold:
+                    reg.TargetX = reg.AnchorX;
+                    reg.TargetY = reg.AnchorY;
+                    reg.TargetCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
+                    reg.Arrived = true;
+                    reg.Mode = RegimentMode.Hold;
+                    break;
+                case CommandType.SetFormation:
+                    if (c.Formation != reg.Formation)
+                    {
+                        reg.Formation = c.Formation;
+                        reg.Reversed = false;
+                    }
+                    break;
+            }
+        }
+
+        // ---- spawning ---------------------------------------------------------------------------
+
+        private void SpawnRegiment(RegimentSpawn spawn)
+        {
+            if (_regCount >= _regs.Length) throw new InvalidOperationException("regiment capacity exceeded");
+            int unit = Config.FindUnit(spawn.Unit);
+            if (unit < 0) throw new ArgumentException("unknown unit type '" + spawn.Unit + "'");
+            if (spawn.Team >= TeamCount) throw new ArgumentException("regiment team " + spawn.Team + " out of range");
+
+            int id = _regCount++;
+            ref Regiment reg = ref _regs[id];
+            reg = default;
+            reg.Alive = true;
+            reg.Team = spawn.Team;
+            reg.UnitType = (byte)unit;
+            reg.Formation = spawn.Formation;
+            reg.Mode = spawn.Mode == RegimentMode.Move ? RegimentMode.Hold : spawn.Mode;
+            reg.Arrived = true;
+            reg.AnchorX = spawn.X.Raw;
+            reg.AnchorY = spawn.Y.Raw;
+            Fix.Normalize(spawn.FaceX, spawn.FaceY, out Fix fx, out Fix fy);
+            if (fx.Raw == 0 && fy.Raw == 0) fx = Fix.One;
+            reg.FaceX = fx.Raw;
+            reg.FaceY = fy.Raw;
+            reg.WantFaceX = fx.Raw;
+            reg.WantFaceY = fy.Raw;
+            reg.TargetX = reg.AnchorX;
+            reg.TargetY = reg.AnchorY;
+            reg.TargetCell = Map.CellIndexOf(
+                Clamp(reg.AnchorX, 0, Map.WidthRaw - 1), Clamp(reg.AnchorY, 0, Map.HeightRaw - 1));
+            reg.Count = spawn.Count;
+            FormationLayout.Dimensions(reg.Formation, reg.Count, Config.WideRanks, Config.DeepFiles,
+                out reg.Columns, out reg.Rows);
+
+            UnitStats stats = Config.Units[unit];
+            int radius = Config.SoldierRadius;
+            for (int k = 0; k < spawn.Count; k++)
+            {
+                int i = AllocateSoldier();
+                SlotPosition(ref reg, k, out int x, out int y);
+                x = Clamp(x, radius, Map.WidthRaw - radius);
+                y = Clamp(y, radius, Map.HeightRaw - radius);
+                _posX[i] = x; _posY[i] = y;
+                _prevX[i] = x; _prevY[i] = y;
+                _velX[i] = 0; _velY[i] = 0;
+                _faceX[i] = reg.FaceX; _faceY[i] = reg.FaceY;
+                _hp[i] = stats.MaxHp;
+                // Stagger the first swing so a whole line does not strike on the same tick.
+                _attackCooldown[i] = _rng.NextInt(stats.CooldownTicks);
+                _team[i] = spawn.Team;
+                _unitType[i] = (byte)unit;
+                _regiment[i] = (short)id;
+                _target[i] = -1;
+                _alive[i] = true;
+                _teamAlive[spawn.Team]++;
+            }
+        }
+
+        /// <summary>Deterministic slot reuse: most recently freed index first, else a new one.</summary>
+        private int AllocateSoldier()
+        {
+            if (_freeCount > 0) return _free[--_freeCount];
+            if (_highWater >= _capacity) throw new InvalidOperationException("soldier capacity exceeded");
+            return _highWater++;
+        }
+
+        private void Kill(int i)
+        {
+            _alive[i] = false;
+            _teamAlive[_team[i]]--;
+            _free[_freeCount++] = i;
+            _deathX[_deathCount] = _posX[i];
+            _deathY[_deathCount] = _posY[i];
+            _deathTeam[_deathCount] = _team[i];
+            _deathCount++;
+        }
+
+        // ---- state hash -------------------------------------------------------------------------
+
+        /// <summary>FNV-1a (64-bit) over everything that carries from one tick to the next.</summary>
+        public ulong ComputeHash()
+        {
+            ulong h = 14695981039346656037UL;
+            h = HashInt(h, _tick);
+            h = HashInt(h, (int)(_rng.State >> 32));
+            h = HashInt(h, (int)_rng.State);
+            h = HashInt(h, _highWater);
+            h = HashInt(h, _freeCount);
+            for (int i = 0; i < _freeCount; i++) h = HashInt(h, _free[i]);
+
+            for (int i = 0; i < _highWater; i++)
+            {
+                if (!_alive[i])
+                {
+                    h = HashInt(h, -1);
+                    continue;
+                }
+                h = HashInt(h, _posX[i]); h = HashInt(h, _posY[i]);
+                h = HashInt(h, _prevX[i]); h = HashInt(h, _prevY[i]);
+                h = HashInt(h, _velX[i]); h = HashInt(h, _velY[i]);
+                h = HashInt(h, _faceX[i]); h = HashInt(h, _faceY[i]);
+                h = HashInt(h, _hp[i]); h = HashInt(h, _attackCooldown[i]);
+                h = HashInt(h, _team[i] | (_unitType[i] << 8) | (_regiment[i] << 16));
+                h = HashInt(h, _target[i]);
+            }
+
+            h = HashInt(h, _regCount);
+            for (int r = 0; r < _regCount; r++)
+            {
+                ref Regiment reg = ref _regs[r];
+                h = HashInt(h, (reg.Alive ? 1 : 0) | (reg.Arrived ? 2 : 0) | (reg.Reversed ? 4 : 0)
+                    | (reg.Team << 8) | (reg.UnitType << 12) | ((int)reg.Formation << 16) | ((int)reg.Mode << 20));
+                h = HashInt(h, reg.AnchorX); h = HashInt(h, reg.AnchorY);
+                h = HashInt(h, reg.FaceX); h = HashInt(h, reg.FaceY);
+                h = HashInt(h, reg.WantFaceX); h = HashInt(h, reg.WantFaceY);
+                h = HashInt(h, reg.TargetX); h = HashInt(h, reg.TargetY);
+                h = HashInt(h, reg.TargetCell);
+                h = HashInt(h, reg.EngagedCount);
+                h = HashInt(h, reg.FocusX); h = HashInt(h, reg.FocusY);
+            }
+
+            h = HashInt(h, _pendingCount);
+            for (int i = 0; i < _pendingCount; i++)
+            {
+                h = HashInt(h, _pending[i].Tick);
+                h = HashInt(h, _pending[i].Player | ((int)_pending[i].Type << 8) | ((int)_pending[i].Formation << 16));
+                h = HashInt(h, _pending[i].Sequence);
+                h = HashInt(h, _pending[i].Regiment);
+                h = HashInt(h, _pending[i].X); h = HashInt(h, _pending[i].Y);
+            }
+            return h;
+        }
+
+        private static ulong HashInt(ulong h, int value)
+        {
+            const ulong Prime = 1099511628211UL;
+            uint v = (uint)value;
+            h = (h ^ (v & 0xFF)) * Prime;
+            h = (h ^ ((v >> 8) & 0xFF)) * Prime;
+            h = (h ^ ((v >> 16) & 0xFF)) * Prime;
+            h = (h ^ (v >> 24)) * Prime;
+            return h;
+        }
+
+        // ---- small integer helpers ----------------------------------------------------------------
+
+        private static int Clamp(int value, int min, int max)
+        {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        private static int Isqrt(long value)
+        {
+            return (int)Fix.SqrtFloor((ulong)value);
+        }
+    }
+}

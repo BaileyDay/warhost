@@ -1,0 +1,22 @@
+{
+  "name": "Sandbox",
+  "description": "Free play. 1,000 humans against 1,000 orcs, four regiments each. Open field in the south with a few rocks, and a wall with one 10-wide gap in the north.",
+  "seed": 1,
+  "blockedCells": [
+    [127, 20, 2, 40],
+    [127, 65, 2, 45],
+    [126, 170, 4, 4],
+    [112, 196, 3, 3],
+    [141, 146, 3, 3]
+  ],
+  "regiments": [
+    { "team": 0, "x": 206, "y": 318, "faceX": 1,  "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 0, "x": 206, "y": 386, "faceX": 1,  "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 0, "x": 198, "y": 318, "faceX": 1,  "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 0, "x": 198, "y": 386, "faceX": 1,  "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc", "x": 306, "y": 318, "faceX": -1, "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc", "x": 306, "y": 386, "faceX": -1, "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc", "x": 314, "y": 318, "faceX": -1, "faceY": 0, "count": 250, "formation": "wide" },
+    { "team": 1, "unit": "orc", "x": 314, "y": 386, "faceX": -1, "faceY": 0, "count": 250, "formation": "wide" }
+  ]
+}

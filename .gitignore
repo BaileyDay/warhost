@@ -1,0 +1,15 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+export_presets.cfg.bak
+mono_crash.*.json
+
+# .NET
+bin/
+obj/
+TestResults/
+*.user
+*.DotSettings.user
+.vs/
+.idea/

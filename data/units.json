@@ -1,0 +1,27 @@
+{
+  // Every unit has the same five stats.
+  //
+  //   health         damage a soldier can take
+  //   attack         damage of one blow, before the victim's defense
+  //   defense        taken off every blow received (a blow always does at least 1)
+  //   cooldownTicks  attack speed: ticks between swings, lower is faster (20 ticks = 1 second)
+  //   speed          movement, in units per second
+  //
+  // Damage per blow = attack - the victim's defense. Because defense comes off every
+  // blow, it hurts fast light hitters much more than slow heavy ones.
+  //
+  // "faction" is the name shown in the game. "width" and "height" only change how big
+  // the soldier is drawn: every soldier takes up the same room in the simulation.
+  "units": [
+    // Humans: the middle of everything, and the best armoured.
+    { "name": "human", "faction": "Humans", "health": 100, "attack": 26, "defense": 6, "cooldownTicks": 10, "speed": 2.0 },
+
+    // Orcs: big, slow, and hit hard enough that armour barely matters. Little armour of their own.
+    { "name": "orc", "faction": "Orcs", "health": 130, "attack": 36, "defense": 2, "cooldownTicks": 16, "speed": 1.7,
+      "width": 1.2, "height": 1.12 },
+
+    // Elves: quick on their feet and quick to strike, but fragile, and their light blows suffer against armour.
+    { "name": "elf", "faction": "Elves", "health": 80, "attack": 20, "defense": 3, "cooldownTicks": 5, "speed": 2.4,
+      "width": 0.88, "height": 1.06 }
+  ]
+}

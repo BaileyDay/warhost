@@ -1,0 +1,13 @@
+{
+  "name": "Line vs column",
+  "description": "Test (a). Equal numbers. Blue is a wide line, Red is a deep column. Both attack. Blue should win clearly.",
+  "seed": 11,
+  "regiments": [
+    { "team": 0, "x": 226, "y": 256, "faceX": 1,  "faceY": 0, "count": 300, "formation": "wide" },
+    { "team": 1, "x": 286, "y": 256, "faceX": -1, "faceY": 0, "count": 300, "formation": "deep" }
+  ],
+  "orders": [
+    { "tick": 1, "regiment": 0, "type": "attackMove", "x": 286, "y": 256 },
+    { "tick": 1, "regiment": 1, "type": "attackMove", "x": 226, "y": 256 }
+  ]
+}

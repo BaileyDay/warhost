@@ -1,0 +1,17 @@
+{
+  "name": "Head-on (control)",
+  "description": "Control for test (b). Equal numbers, both in wide lines, straight at each other. Should be close to even.",
+  "seed": 12,
+  "regiments": [
+    { "team": 0, "x": 226, "y": 237, "faceX": 1,  "faceY": 0, "count": 150, "formation": "wide" },
+    { "team": 0, "x": 226, "y": 275, "faceX": 1,  "faceY": 0, "count": 150, "formation": "wide" },
+    { "team": 1, "x": 286, "y": 237, "faceX": -1, "faceY": 0, "count": 150, "formation": "wide" },
+    { "team": 1, "x": 286, "y": 275, "faceX": -1, "faceY": 0, "count": 150, "formation": "wide" }
+  ],
+  "orders": [
+    { "tick": 1, "regiment": 0, "type": "attackMove", "x": 286, "y": 237 },
+    { "tick": 1, "regiment": 1, "type": "attackMove", "x": 286, "y": 275 },
+    { "tick": 1, "regiment": 2, "type": "attackMove", "x": 226, "y": 237 },
+    { "tick": 1, "regiment": 3, "type": "attackMove", "x": 226, "y": 275 }
+  ]
+}

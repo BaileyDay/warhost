@@ -1,0 +1,511 @@
+using System.Diagnostics;
+using Godot;
+using Warhost.Sim;
+
+namespace Warhost.View
+{
+    /// <summary>
+    /// The sandbox. Owns the simulation, steps it at a fixed 20 Hz, draws it, and turns
+    /// mouse and keyboard input into Commands. This class never changes sim state
+    /// directly: every order goes through <see cref="Simulation.Enqueue"/>.
+    /// </summary>
+    public partial class Main : Node3D
+    {
+        private static readonly string[] ScenarioFiles = { "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint" };
+        private const int MaxTicksPerFrame = 8;
+
+        private SimConfig _config = null!;
+        private Simulation _sim = null!;
+        private int _scenarioIndex;
+        private string _scenarioDescription = "";
+        private string[] _teamLabel = System.Array.Empty<string>();      // "Humans", "Orcs", ... per team
+
+        private double _accumulator;
+        private bool _paused;
+        private int _speed = 1;
+
+        private CameraRig _rig = null!;
+        private TerrainLayer _terrain = null!;
+        private SceneryLayer _scenery = null!;
+        private SoldierLayer _soldiers = null!;
+        private BloodLayer _blood = null!;
+        private RegimentOverlay _regimentLayer = null!;
+        private Label _overlay = null!;
+        private Label _help = null!;
+        private GameSettings _settings = null!;
+        private SettingsMenu _menu = null!;
+
+        // Input state.
+        private int _activeTeam;
+        private bool[] _selected = System.Array.Empty<bool>();
+        private readonly int[] _sequence = new int[Simulation.MaxTeams];
+        private bool _leftDown, _dragging, _panning;
+        private Vector2 _dragStartScreen;
+        private Vector2 _mouseScreen;       // last position reported by a mouse event
+
+        // Tick timing for the overlay.
+        private readonly Stopwatch _watch = new Stopwatch();
+        private readonly double[] _tickMs = new double[100];
+        private int _tickSamples;
+
+        public override void _Ready()
+        {
+            _config = JsonLoader.LoadConfig(ReadText("res://data/sim.json"), ReadText("res://data/units.json"));
+            _settings = GameSettings.Load();
+            _settings.ApplyDisplay();
+
+            _terrain = new TerrainLayer { Name = "Terrain" };
+            _scenery = new SceneryLayer { Name = "Scenery" };
+            _soldiers = new SoldierLayer { Name = "Soldiers" };
+            _blood = new BloodLayer { Name = "Blood" };
+            _rig = new CameraRig { Name = "CameraRig" };
+            AddChild(_terrain);
+            AddChild(_scenery);
+            AddChild(_blood);
+            AddChild(_soldiers);
+            AddChild(_rig);
+
+            CanvasLayer hud = new CanvasLayer { Name = "Hud" };
+            AddChild(hud);
+            _regimentLayer = new RegimentOverlay { Name = "Regiments", MouseFilter = Control.MouseFilterEnum.Ignore };
+            hud.AddChild(_regimentLayer);
+            _regimentLayer.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            _regimentLayer.Camera = _rig.Camera;
+            _overlay = MakeHudLabel(hud, new Vector2(8, 8));
+            _help = MakeHudLabel(hud, Vector2.Zero);
+            _help.Text = "Left-drag: select   Right-click: move   A + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
+                + "Arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F6: scenario   Esc: settings   F11: fullscreen";
+            _help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
+            _help.GrowVertical = Control.GrowDirection.Begin;
+
+            // Not focusable, so Space and Enter keep meaning "pause", never "press this".
+            Button settingsButton = new Button { Text = "Settings (Esc)", FocusMode = Control.FocusModeEnum.None };
+            hud.AddChild(settingsButton);
+            settingsButton.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 8);
+            settingsButton.GrowHorizontal = Control.GrowDirection.Begin;
+            settingsButton.Pressed += ToggleMenu;
+
+            _menu = new SettingsMenu { Name = "SettingsMenu" };
+            AddChild(_menu);
+            _menu.Build(_settings);
+            _menu.Changed += ApplySettings;
+            ApplySettings();
+
+            LoadScenario(0);
+        }
+
+        /// <summary>Pushes the non-display settings into the view. Display ones apply themselves.</summary>
+        private void ApplySettings()
+        {
+            _overlay.Visible = _settings.ShowDebugOverlay;
+            _help.Visible = _settings.ShowKeyHelp;
+            _soldiers.ShowDeathMarks = _settings.ShowDeathMarks;
+            _blood.Enabled = _settings.Blood;
+            _terrain.Sun.ShadowEnabled = _settings.Shadows;
+            GetViewport().Msaa3D = _settings.AntiAliasing ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled;
+        }
+
+        private void ToggleMenu()
+        {
+            if (_menu.IsOpen)
+            {
+                _menu.Close();
+                return;
+            }
+            // Drop any half-finished drag: the menu will swallow the mouse release.
+            _leftDown = false;
+            _dragging = false;
+            _panning = false;
+            _menu.Open();
+        }
+
+        private void ToggleFullscreen()
+        {
+            _settings.Fullscreen = !_settings.Fullscreen;
+            _settings.ApplyDisplay();
+            _settings.Save();
+            _menu.SyncFromSettings();
+        }
+
+        private static Label MakeHudLabel(CanvasLayer hud, Vector2 position)
+        {
+            Label label = new Label { Position = position };
+            label.AddThemeFontSizeOverride("font_size", 13);
+            label.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.9f));
+            label.AddThemeConstantOverride("shadow_offset_x", 1);
+            label.AddThemeConstantOverride("shadow_offset_y", 1);
+            label.MouseFilter = Control.MouseFilterEnum.Ignore;
+            hud.AddChild(label);
+            return label;
+        }
+
+        private static string ReadText(string path)
+        {
+            using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+            if (file == null) throw new System.IO.FileNotFoundException("Cannot open " + path + ": " + FileAccess.GetOpenError());
+            return file.GetAsText();
+        }
+
+        private void LoadScenario(int index)
+        {
+            _scenarioIndex = index;
+            ScenarioDef scenario = JsonLoader.LoadScenario(ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json"));
+            _scenarioDescription = scenario.Description;
+            _sim = new Simulation(_config, scenario);
+
+            // Name each side after its faction when all its regiments are of one, else by colour.
+            _teamLabel = new string[_sim.TeamCount];
+            for (int t = 0; t < _sim.TeamCount; t++) _teamLabel[t] = TeamColors.Name[t];
+            bool[] named = new bool[_sim.TeamCount];
+            var starting = _sim.Regiments;
+            for (int r = 0; r < starting.Length; r++)
+            {
+                int t = starting[r].Team;
+                string faction = _config.Units[starting[r].UnitType].Faction;
+                if (!named[t]) { _teamLabel[t] = faction; named[t] = true; }
+                else if (_teamLabel[t] != faction) _teamLabel[t] = TeamColors.Name[t];
+            }
+
+            _selected = new bool[_config.RegimentCapacity];
+            _activeTeam = 0;
+            _accumulator = 0;
+            _tickSamples = 0;
+            System.Array.Clear(_sequence, 0, _sequence.Length);
+            // Scripted scenarios start paused so the setup can be seen first.
+            _paused = scenario.Orders.Length > 0;
+
+            _terrain.SetMap(_sim.Map);
+            _scenery.Build(_sim.Map);
+            _soldiers.Build(_sim.TeamCount, _config.MapWidthUnits, _config.MapHeightUnits);
+            _blood.Build(_config.MapWidthUnits, _config.MapHeightUnits);
+            _regimentLayer.Sim = _sim;
+            _regimentLayer.Selected = _selected;
+            FrameCameraOnArmies();
+        }
+
+        private void FrameCameraOnArmies()
+        {
+            Vector3 min = new Vector3(float.MaxValue, 0f, float.MaxValue), max = new Vector3(float.MinValue, 0f, float.MinValue);
+            var regiments = _sim.Regiments;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (!regiments[r].Alive) continue;
+                min = min.Min(FixView.ToGround(regiments[r].MinX, regiments[r].MinY));
+                max = max.Max(FixView.ToGround(regiments[r].MaxX, regiments[r].MaxY));
+            }
+            if (min.X > max.X)
+            {
+                min = Vector3.Zero;
+                max = new Vector3(_config.MapWidthUnits, 0f, _config.MapHeightUnits);
+            }
+            Vector2 view = GetViewport().GetVisibleRect().Size;
+            _rig.Frame(min, max, view.X / view.Y);
+        }
+
+        // ---- frame loop -------------------------------------------------------------------------
+
+        public override void _Process(double delta)
+        {
+            double tickSeconds = 1.0 / _config.TickRate;
+            bool running = !_paused && !_menu.IsOpen;       // the sim waits while the menu is open
+            if (running)
+            {
+                _accumulator += delta * _speed;
+                int ticks = 0;
+                while (_accumulator >= tickSeconds && ticks < MaxTicksPerFrame)
+                {
+                    _watch.Restart();
+                    _sim.Tick();
+                    _watch.Stop();
+                    _tickMs[_tickSamples % _tickMs.Length] = _watch.Elapsed.TotalMilliseconds;
+                    _tickSamples++;
+                    _soldiers.CollectDeaths(_sim);
+                    _blood.Collect(_sim, _rig.Distance);
+                    _accumulator -= tickSeconds;
+                    ticks++;
+                }
+                // If the machine cannot keep up, drop the backlog instead of spiralling.
+                if (_accumulator > tickSeconds) _accumulator = tickSeconds;
+            }
+
+            if (!_menu.IsOpen) MoveCameraWithKeys((float)delta);
+            _rig.Apply();
+            // Shadows only need to reach as far as the camera can usefully see.
+            _terrain.Sun.DirectionalShadowMaxDistance = Mathf.Clamp(_rig.Distance * 2.2f, 40f, 700f);
+
+            float alpha = _paused ? 1f : (float)(_accumulator / tickSeconds);
+            _soldiers.Render(_sim, Mathf.Clamp(alpha, 0f, 1f), running ? delta * _speed : 0.0, _selected);
+
+            _regimentLayer.DragActive = _dragging;
+            if (_dragging) _regimentLayer.DragRect = DragRectScreen();
+            _regimentLayer.QueueRedraw();
+
+            UpdateOverlay();
+        }
+
+        private void UpdateOverlay()
+        {
+            double sum = 0, worst = 0;
+            int n = _tickSamples < _tickMs.Length ? _tickSamples : _tickMs.Length;
+            for (int i = 0; i < n; i++)
+            {
+                sum += _tickMs[i];
+                if (_tickMs[i] > worst) worst = _tickMs[i];
+            }
+            double average = n > 0 ? sum / n : 0;
+
+            int selectedCount = 0;
+            for (int r = 0; r < _sim.RegimentCount; r++) if (_selected[r]) selectedCount++;
+
+            var text = new System.Text.StringBuilder(400);
+            text.Append("F").Append(_scenarioIndex + 1).Append("  ").Append(_sim.ScenarioName);
+            if (_paused) text.Append("   [PAUSED - Space to run]");
+            if (_speed != 1) text.Append("   speed x").Append(_speed);
+            text.Append('\n');
+            text.Append("sim tick  ").Append(average.ToString("F2")).Append(" ms avg   ").Append(worst.ToString("F2"))
+                .Append(" ms worst (last ").Append(n).Append(" ticks)   ").Append(Engine.GetFramesPerSecond().ToString("F0")).Append(" fps\n");
+            text.Append("soldiers  ");
+            for (int t = 0; t < _sim.TeamCount; t++) text.Append(_teamLabel[t]).Append(' ').Append(_sim.AliveCount(t)).Append("   ");
+            text.Append("total ").Append(_sim.TotalAlive).Append("   fallen ").Append(_soldiers.BodyCount).Append('\n');
+            text.Append("tick ").Append(_sim.CurrentTick).Append("   hash ").Append(_sim.LastHash.ToString("X16"))
+                .Append(" @ tick ").Append(_sim.LastHashTick).Append('\n');
+            text.Append("commanding ").Append(_teamLabel[_activeTeam]).Append(" (").Append(TeamColors.Name[_activeTeam].ToLowerInvariant()).Append(")   selected ").Append(selectedCount).Append(" regiment");
+            if (selectedCount != 1) text.Append('s');
+            AppendSelectedStats(text);
+            if (_scenarioDescription.Length > 0) text.Append('\n').Append(_scenarioDescription);
+            _overlay.Text = text.ToString();
+        }
+
+        /// <summary>The five stats of the first selected regiment's unit type.</summary>
+        private void AppendSelectedStats(System.Text.StringBuilder text)
+        {
+            var regiments = _sim.Regiments;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (!_selected[r] || !regiments[r].Alive) continue;
+                UnitStats unit = _config.Units[regiments[r].UnitType];
+                float swingsPerSecond = (float)_config.TickRate / unit.CooldownTicks;
+                float speed = FixView.ToFloat(unit.SpeedPerTick) * _config.TickRate;
+                text.Append('\n').Append(unit.Name)
+                    .Append(":  health ").Append(unit.MaxHp)
+                    .Append("   attack ").Append(unit.Attack)
+                    .Append("   defense ").Append(unit.Defense)
+                    .Append("   attack speed ").Append(swingsPerSecond.ToString("0.0")).Append("/s")
+                    .Append("   speed ").Append(speed.ToString("0.0"));
+                return;
+            }
+        }
+
+        // ---- camera -----------------------------------------------------------------------------
+
+        private void MoveCameraWithKeys(float delta)
+        {
+            float right = 0f, forward = 0f;
+            if (Input.IsKeyPressed(Key.Left)) right -= 1f;
+            if (Input.IsKeyPressed(Key.Right)) right += 1f;
+            if (Input.IsKeyPressed(Key.Up)) forward += 1f;
+            if (Input.IsKeyPressed(Key.Down)) forward -= 1f;
+            // Pan faster when zoomed out, so crossing the screen always takes about as long.
+            float speed = _rig.Distance * 0.9f * _settings.PanSpeed * delta;
+            if (right != 0f || forward != 0f) _rig.Pan(right * speed, forward * speed);
+
+            if (Input.IsKeyPressed(Key.Q)) _rig.Yaw += 1.6f * delta;
+            if (Input.IsKeyPressed(Key.E)) _rig.Yaw -= 1.6f * delta;
+        }
+
+        // ---- input ------------------------------------------------------------------------------
+
+        public override void _UnhandledInput(InputEvent @event)
+        {
+            // These two work whether or not the menu is open.
+            if (@event is InputEventKey hotkey && hotkey.Pressed && !hotkey.Echo)
+            {
+                if (hotkey.Keycode == Key.Escape)
+                {
+                    ToggleMenu();
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+                if (hotkey.Keycode == Key.F11 || (hotkey.Keycode == Key.Enter && hotkey.AltPressed))
+                {
+                    ToggleFullscreen();
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+            }
+            if (_menu.IsOpen) return;
+
+            if (@event is InputEventMouse mouse) _mouseScreen = mouse.Position;
+
+            if (@event is InputEventMouseButton button)
+            {
+                switch (button.ButtonIndex)
+                {
+                    case MouseButton.Left:
+                        if (button.Pressed)
+                        {
+                            _leftDown = true;
+                            _dragging = false;
+                            _dragStartScreen = button.Position;
+                        }
+                        else if (_leftDown)
+                        {
+                            _leftDown = false;
+                            if (_dragging) SelectInBox(DragRectScreen(), button.ShiftPressed);
+                            else SelectAt(button.Position, button.ShiftPressed);
+                            _dragging = false;
+                        }
+                        break;
+                    case MouseButton.Right:
+                        if (button.Pressed) OrderMove(button.Position, Input.IsKeyPressed(Key.A));
+                        break;
+                    case MouseButton.Middle:
+                        _panning = button.Pressed;
+                        break;
+                    case MouseButton.WheelUp:
+                        if (button.Pressed) _rig.ZoomAt(button.Position, 1f / 1.15f);
+                        break;
+                    case MouseButton.WheelDown:
+                        if (button.Pressed) _rig.ZoomAt(button.Position, 1.15f);
+                        break;
+                }
+            }
+            else if (@event is InputEventMouseMotion motion)
+            {
+                if (_panning)
+                {
+                    // Drag the ground: it follows the cursor.
+                    float scale = _rig.MetresPerPixel(GetViewport().GetVisibleRect().Size.Y);
+                    float tilt = Mathf.Sin(Mathf.DegToRad(_rig.PitchDegrees));
+                    _rig.Pan(-motion.Relative.X * scale, motion.Relative.Y * scale / tilt);
+                }
+                if (_leftDown && !_dragging && motion.Position.DistanceTo(_dragStartScreen) > 6f) _dragging = true;
+            }
+            else if (@event is InputEventKey key && key.Pressed && !key.Echo)
+            {
+                switch (key.Keycode)
+                {
+                    case Key.Key1: OrderFormation(Formation.Wide); break;
+                    case Key.Key2: OrderFormation(Formation.Deep); break;
+                    case Key.Key3: OrderFormation(Formation.Wedge); break;
+                    case Key.H: OrderHold(); break;
+                    case Key.Tab:
+                        _activeTeam = (_activeTeam + 1) % _sim.TeamCount;
+                        System.Array.Clear(_selected, 0, _selected.Length);
+                        break;
+                    case Key.Space: _paused = !_paused; break;
+                    case Key.R: LoadScenario(_scenarioIndex); break;
+                    case Key.Bracketleft: if (_speed > 1) _speed /= 2; break;
+                    case Key.Bracketright: if (_speed < 8) _speed *= 2; break;
+                    case Key.F1: LoadScenario(0); break;
+                    case Key.F2: LoadScenario(1); break;
+                    case Key.F3: LoadScenario(2); break;
+                    case Key.F4: LoadScenario(3); break;
+                    case Key.F5: LoadScenario(4); break;
+                    case Key.F6: LoadScenario(5); break;
+                }
+            }
+        }
+
+        private Rect2 DragRectScreen()
+        {
+            Vector2 min = _dragStartScreen.Min(_mouseScreen), max = _dragStartScreen.Max(_mouseScreen);
+            return new Rect2(min, max - min);
+        }
+
+        /// <summary>Selects every friendly regiment with a soldier inside the box on screen.</summary>
+        private void SelectInBox(Rect2 box, bool add)
+        {
+            if (!add) System.Array.Clear(_selected, 0, _selected.Length);
+            Camera3D camera = _rig.Camera;
+            var alive = _sim.Alive; var team = _sim.Team; var regiment = _sim.RegimentOf;
+            var posX = _sim.PosX; var posY = _sim.PosY;
+            for (int i = 0; i < _sim.HighWater; i++)
+            {
+                if (!alive[i] || team[i] != _activeTeam || _selected[regiment[i]]) continue;
+                Vector3 chest = FixView.ToGround(posX[i], posY[i], 0.8f);
+                if (camera.IsPositionBehind(chest)) continue;
+                if (box.HasPoint(camera.UnprojectPosition(chest))) _selected[regiment[i]] = true;
+            }
+        }
+
+        /// <summary>Selects the regiment of the friendly soldier nearest the clicked spot.</summary>
+        private void SelectAt(Vector2 screen, bool add)
+        {
+            if (!add) System.Array.Clear(_selected, 0, _selected.Length);
+            if (!_rig.ScreenToGround(screen, out Vector3 ground)) return;
+
+            float pick = Mathf.Max(1.5f, _rig.Distance * 0.02f);
+            float best = pick * pick;
+            int found = -1;
+            var alive = _sim.Alive; var team = _sim.Team;
+            var posX = _sim.PosX; var posY = _sim.PosY;
+            for (int i = 0; i < _sim.HighWater; i++)
+            {
+                if (!alive[i] || team[i] != _activeTeam) continue;
+                float d = ground.DistanceSquaredTo(FixView.ToGround(posX[i], posY[i]));
+                if (d < best)
+                {
+                    best = d;
+                    found = _sim.RegimentOf[i];
+                }
+            }
+            if (found >= 0) _selected[found] = true;
+        }
+
+        // ---- orders: the only place the view talks back to the sim ---------------------------------
+
+        private void Send(Command command)
+        {
+            command.Tick = _sim.CurrentTick + 1;
+            command.Player = (byte)_activeTeam;
+            command.Sequence = _sequence[_activeTeam]++;
+            _sim.Enqueue(command);
+        }
+
+        private void OrderMove(Vector2 screen, bool attack)
+        {
+            if (!_rig.ScreenToGround(screen, out Vector3 ground)) return;      // clicked the sky
+
+            // Regiments keep their positions relative to each other, so a group ordered
+            // to one spot arrives side by side instead of in a heap.
+            var regiments = _sim.Regiments;
+            Vector3 centre = Vector3.Zero;
+            int count = 0;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (!_selected[r] || !regiments[r].Alive) continue;
+                centre += FixView.ToGround(regiments[r].CentroidX, regiments[r].CentroidY);
+                count++;
+            }
+            if (count == 0) return;
+            centre /= count;
+
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (!_selected[r] || !regiments[r].Alive) continue;
+                Vector3 target = ground + FixView.ToGround(regiments[r].CentroidX, regiments[r].CentroidY) - centre;
+                // Ground X and Z are the sim's x and y.
+                Send(Command.Move(0, 0, 0, r, FixView.ToFix(target.X), FixView.ToFix(target.Z), attack));
+            }
+        }
+
+        private void OrderFormation(Formation formation)
+        {
+            var regiments = _sim.Regiments;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (_selected[r] && regiments[r].Alive) Send(Command.SetFormation(0, 0, 0, r, formation));
+            }
+        }
+
+        private void OrderHold()
+        {
+            var regiments = _sim.Regiments;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (_selected[r] && regiments[r].Alive) Send(Command.Hold(0, 0, 0, r));
+            }
+        }
+    }
+}

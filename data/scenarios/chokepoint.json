@@ -1,0 +1,20 @@
+{
+  "name": "Chokepoint",
+  "description": "Test (c). Blue is the bigger army and must come through a 10-wide gap in the wall. Red is smaller and holds the exit. Red should win.",
+  "seed": 13,
+  "blockedCells": [
+    [127, 0, 2, 126],
+    [127, 131, 2, 125]
+  ],
+  "regiments": [
+    { "team": 0, "x": 214, "y": 257, "faceX": 1,  "faceY": 0, "count": 200, "formation": "deep" },
+    { "team": 0, "x": 196, "y": 245, "faceX": 1,  "faceY": 0, "count": 200, "formation": "deep" },
+    { "team": 0, "x": 196, "y": 269, "faceX": 1,  "faceY": 0, "count": 200, "formation": "deep" },
+    { "team": 1, "x": 263, "y": 257, "faceX": -1, "faceY": 0, "count": 400, "formation": "wide", "mode": "hold" }
+  ],
+  "orders": [
+    { "tick": 1, "regiment": 0, "type": "attackMove", "x": 300, "y": 257 },
+    { "tick": 1, "regiment": 1, "type": "attackMove", "x": 300, "y": 257 },
+    { "tick": 1, "regiment": 2, "type": "attackMove", "x": 300, "y": 257 }
+  ]
+}

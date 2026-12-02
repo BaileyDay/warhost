@@ -1,0 +1,202 @@
+# Warhost
+
+Swarm RTS: regiments of hundreds of tiny soldiers that fight by physical contact, with
+deterministic lockstep multiplayer. Godot 4.7 (.NET), C#. Drawn in 3D; simulated on a flat map.
+
+**Read [PLAN.md](PLAN.md) before doing anything.** It is the source of truth for the
+design, the architecture, the milestones and the starting tunables. This file holds the
+rules that apply to every change.
+
+## How to work
+
+- Work **one milestone at a time** (PLAN.md section 4). When a milestone is finished, stop,
+  report against its "Done when" list, and wait for approval before starting the next.
+- Do not build features from later milestones early.
+- No menus, art passes, sound, lobbies or matchmaking before M5 is done, unless asked.
+- Do not optimize blindly. Measure with the overlay or the benchmark first and report the numbers.
+
+Milestone status: **M0 done. M1 built, waiting for the owner's review before M2.**
+
+## Owner decisions that differ from PLAN.md
+
+- **The game is drawn in 3D** (asked for after M1). PLAN.md 3.7 says MultiMeshInstance2D;
+  the view now uses a 3D camera, `MultiMeshInstance3D` per team, lit ground and walls.
+  The sim did not change and stays 2D: sim (x, y) is drawn at world (x, 0, y), Y is up.
+  Anything that needs height in the rules (terrain elevation, flying units) would be a
+  sim change and needs the owner's say-so.
+- **The battlefield is dressed with a nature kit** (asked for after M1): Quaternius
+  "Stylized Nature MegaKit", CC0, in `assets/nature` (184 MB). See "Scenery" below.
+- **Blood, and the fallen stay** (asked for after M1): a spray of droplets on every landed
+  blow, stains on the ground, and bodies that are never removed. Effects come from the
+  PolyBlocks "EffectBlocks" pack in `PolyBlocks/` (12 MB; kept at that path because the
+  pack's own files refer to it). The archive had no licence file: check its terms before
+  distributing the game.
+- **Unit stats are health, attack, defense, attack speed, speed** (decided after M1), with
+  flat defense and numbers about ten times PLAN.md section 5. See `data/README.md`.
+- **Three factions, tied to colour: blue humans, red orcs, green elves.** Each is a unit
+  type in `data/units.json` with its own five stats: humans in the middle and best
+  armoured; orcs with the most health and attack but slow swings and slow feet; elves
+  fast on foot and fast to swing but fragile. A unit also carries its faction's display
+  name and a drawn width and height (orcs bulkier, elves slighter). Those are for the
+  view only: every soldier has the same body in the sim. Whether factions also differ in
+  regiment size is still open.
+- **A settings menu and fullscreen exist** (asked for after M1), despite "no menus before M5".
+- **Do not chase fight balance.** Balance is expected to come from the faction stats, and
+  the owner does not want time sunk into tuning fights or adding combat rules to force
+  scenario outcomes. Measure, report, move on.
+
+## Layout
+
+```
+/sim     Pure C# class library (Warhost.Sim). The whole game simulation.
+/view    Godot scenes + C#. Reads sim state, renders, turns input into Commands.
+/net     (M5) Lockstep transport. Moves Commands between clients.
+/tests   xUnit project (Warhost.Tests). Headless sim tests. References /sim only.
+/data    Tunables as JSON, loaded once into integer structs. See data/README.md.
+```
+
+Sim files: `Simulation.cs` (state, tick driver, commands, hash) and its partials
+`.Grid` (spatial hash), `.Regiments` (anchors, formations), `.Steering` (soldier intent),
+`.Combat` (combat, movement, terrain); `MapGrid`, `FlowField`, `Regiment` (+ formation
+layout), `Command`, `SimConfig`, `SimRng`, `Fix`, `Data/JsonLoader`.
+
+View files: `Main.cs` (sim loop, input to Commands, HUD), `CameraRig.cs` (strategy camera,
+screen-to-ground picking), `SoldierLayer.cs` (MultiMesh per team, the fallen),
+`MeshFactory.cs` (placeholder soldier mesh), `WorldLayer.cs` (ground, sun, sky, and the 2D
+overlay of banners and selection outlines projected from the ground), `SceneryLayer.cs`
+(rocks, trees, ground cover from the nature kit), `BloodLayer.cs` (droplets and ground
+stains), `shaders/ground.gdshader`, `FixView.cs`,
+`GameSettings.cs` + `SettingsMenu.cs` (player preferences, saved to `user://settings.cfg`;
+view-only, nothing in them may reach the sim).
+
+`/addons/godot_ai` is the Godot AI editor plugin (v4.4.2), the bridge that lets an MCP
+client drive the open editor: run the game, read its logs, inspect scenes. It is tooling,
+not game code. It registers the `_mcp_game_helper` autoload in `project.godot`; leave that
+entry and the `[editor_plugins]` entry in place. The plugin stays off in `--headless` runs.
+
+`Warhost.csproj` (the Godot project, repo root) references `sim/Warhost.Sim.csproj` and
+excludes `sim/**` and `tests/**` from its own sources. `/sim` and `/tests` contain a
+`.gdignore`, so the Godot editor does not scan them.
+
+## Commands
+
+```
+dotnet test                                  # build everything, run all sim tests
+dotnet build                                 # build sim, tests and the Godot assembly
+godot --path .                               # run the game (main scene: view/Main.tscn)
+godot --path . --editor                      # open the editor
+godot --headless --path . --quit-after 30    # smoke-run the main scene without a window
+```
+
+In the game: F1 battlefield (three armies), F2 sandbox (humans v orcs), F3 to F6 the M1 test
+scenarios (humans on both sides, so equal stats; they start paused), Space pause,
+`[` `]` speed, Tab switch which side you command, Esc settings, F11 fullscreen. Full key
+list is on screen. Fullscreen needs the game in its own window: it cannot apply while the
+game is embedded in the editor's Game tab.
+
+`godot` is Godot 4.7.2 .NET. Run `dotnet build` before a command-line `godot` run: only
+the editor builds the C# assembly by itself.
+
+## Sim/view split (hard rule)
+
+- `/sim` has **no Godot reference** and must never get one. No NuGet packages either.
+- The view **never writes to sim state**. Every input becomes a `Command` that goes into
+  the sim's command queue.
+- The view may read sim state freely, and converts `Fix` to `float` on its own side
+  (`view/FixView.cs`). That conversion does not live in `/sim`.
+- No Godot node per soldier. Soldiers are rows in struct-of-arrays; rendering uses MultiMesh.
+- Read mouse positions from the input event, not from the viewport: injected test input
+  (Godot AI) carries its own position and does not move the real cursor.
+
+## Determinism rules for /sim (hard rules)
+
+Every client must compute bit-identical state from the same commands. In `/sim`:
+
+1. **Fixed-point only.** No `float`, `double` or `decimal`. Use `Fix` (Q16.16 in an `int`,
+   `long` intermediates). No `Math.*` / `MathF.*`. No trig: use vectors and `Fix.Normalize`.
+2. **One source of randomness:** the sim's own seeded RNG, seeded from the match seed.
+   Never `System.Random`, never `Guid.NewGuid()`, never hash codes of objects or strings.
+3. **No wall-clock time.** No `DateTime`, `Stopwatch` or `Environment.TickCount`. Time is the tick number.
+4. **No threads.** No `Task`, `Parallel`, `Thread`. The sim is single-threaded.
+5. **Iterate by array index, always.** Never iterate a `Dictionary` or `HashSet` in sim
+   logic. No LINQ in sim or hot paths.
+6. **Two-phase updates** wherever order could matter: first every soldier computes its
+   intent (separation push, damage dealt) into scratch buffers, then everything is applied.
+7. **Deterministic spawn/despawn:** a free list (stack of dead indices). No other allocation scheme.
+8. **Fixed 20 Hz tick.** Rendering interpolates between previous and current positions. The
+   sim never sees frame time.
+9. **Per-tick pipeline order is fixed** (PLAN.md 3.4). Commands apply sorted by
+   (tick, playerId, sequence).
+10. **All tunables are integers or `Fix`.** Decimal values from `/data` JSON enter the sim
+    as exact ratios (`Fix.FromRatio(4, 10)`), never through a float parse.
+11. No per-soldier objects. Allocate capacity up front; no allocation in the tick loop.
+
+`tests/SimPurityTests.cs` scans the `/sim` source and fails on the obvious violations of
+rules 1 to 5 and on any Godot usage. It is a tripwire, not a proof: the rules still apply
+where the scanner cannot see.
+
+## Fix (sim/Fix.cs)
+
+- Every operation is **total and saturating**: nothing throws, results clamp to
+  `MinValue`/`MaxValue`. Divide by zero saturates by the numerator's sign (`0 / 0 == 0`).
+  `Sqrt` of a negative is 0.
+- Multiply and divide **truncate toward zero**, so mirrored inputs give mirrored results.
+- Range is about ±32768. **Never square a distance into a `Fix`**: 181 × 181 already
+  overflows. Use `Fix.Length` / `Fix.Normalize` (64-bit inside), or compare squared
+  distances as `long` on the raw values.
+- `FixTests.GoldenChecksum_PinsExactArithmetic` pins the exact bits `Fix` produces. If it
+  fails, sim behaviour changed and existing replays will desync. Only update the constant
+  when that is the intent, and say so.
+
+## How the sim moves and fights (as built in M1)
+
+- A regiment is an anchor point plus a facing. Each soldier's slot is derived every tick
+  from its position in the regiment's index order (rows fill in a snake). Nothing stores
+  a slot.
+- Open ground: the anchor walks straight to the target and soldiers walk to their slots.
+  Blocked line: the regiment is `Routing`. Soldiers drop their slots and follow the flow
+  field as a column, then re-form once the anchor can see the target.
+- A soldier will not walk into a body ahead of it. It stops, or steps sideways toward its
+  goal. This is deliberate: without it a deep crowd pushing one way crushes its own front.
+  The one exception is a soldier walking straight to its own slot, which may shoulder
+  past friends (`friendPushFactor`).
+- Combat is contact only: one swing per cooldown at the nearest enemy within
+  `contactRange`, all damage applied together after every soldier has chosen.
+- Soldiers have a facing. The knobs that would make it matter (attack arc, flank damage)
+  are in `sim.json` and switched off.
+- The view reads sim state only through `ReadOnlySpan` properties. Keep it that way.
+
+## Effects (view only)
+
+- The sim reports what happened each tick in output-only lists: `DeathX/Y/Team` and
+  `HitX/Y` with `HitFromX/Y` (one entry per landed blow). The sim never reads them back
+  and they are not hashed. The view must collect them after **every** `Tick()`, because
+  the next tick overwrites them.
+- Effects must be batched. Hundreds of blows land per second in a big melee, so one node
+  per effect (the way the pack's own splash scene works: a particle system, a light and a
+  decal each) is not an option. `BloodLayer` feeds every blow into one shared particle
+  system with `EmitParticle`, and draws stains as flat squares in MultiMeshes.
+- Bodies and stains are permanent for the battle. Each is written into its MultiMesh once
+  and the buffers double when full. Stains from blows stop at a cap; deaths always stain.
+
+## Scenery (view only)
+
+- The sim's map is the authority. A blocked cell has a `TerrainKind` (rock or forest) that
+  changes nothing in the sim: it only tells the view what to draw. Scenario JSON sets it
+  with a fifth element on `blockedCells` entries or `"kind"` on `blockedBlobs` (ellipses,
+  rasterised with integer maths).
+- `SceneryLayer` puts anything that looks solid (boulders, trees, bushes) **only on cells
+  the sim blocks**, and only small walk-through things (grass, flowers, pebbles) on open
+  ground. Keep that rule: scenery that looks like an obstacle where soldiers can walk, or
+  open-looking ground they cannot cross, breaks the game's readability.
+- Kit scenes live in `assets/nature/scenes`, with the kit's own wind shaders in
+  `assets/nature/materials`. They are drawn through MultiMeshes batched per 96 m chunk.
+  Ground cover casts no shadows and is hidden beyond about 230 m.
+- Decoration uses floats and `System.Random` freely. None of it may be read by the sim.
+
+## Code conventions
+
+- `/sim` and `/tests` have implicit usings off. Add `using` lines explicitly.
+- `/sim` builds with warnings as errors.
+- Tests may use floats, `BigInteger`, LINQ and so on to check the sim. The rules above
+  bind `/sim` only.

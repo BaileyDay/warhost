@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The simulation. Pure C#: no Godot reference, and it must stay that way.
+    See CLAUDE.md for the determinism rules that apply to every file in here.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Warhost.Sim</AssemblyName>
+    <RootNamespace>Warhost.Sim</RootNamespace>
+    <Nullable>enable</Nullable>
+    <!-- No implicit usings, so System.Linq and System.Threading are never in scope by accident. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Integer overflow wraps, never throws. Fix saturates explicitly on top of this. -->
+    <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+    <!-- Godot builds its project as Debug / ExportDebug / ExportRelease and passes that down. -->
+    <Configurations>Debug;Release;ExportDebug;ExportRelease</Configurations>
+    <Optimize Condition=" '$(Configuration)' == 'ExportRelease' ">true</Optimize>
+  </PropertyGroup>
+</Project>
