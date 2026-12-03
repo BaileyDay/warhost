@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://dyk8s8xhg1yip"
+path="res://.godot/imported/button_press_clicky_01a.wav-7d9c7bb261cfd08680b31fc8831300dc.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/01 Controls/Button Presses/button_press_clicky_01a.wav"
+dest_files=["res://.godot/imported/button_press_clicky_01a.wav-7d9c7bb261cfd08680b31fc8831300dc.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

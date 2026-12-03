@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cehyk2eklsbdq"
+path="res://.godot/imported/success_melodic_03a.wav-c746a3ea3545061f733e7c0b1c048fad.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/02 Feeback & Communication/Errors & Success/success_melodic_03a.wav"
+dest_files=["res://.godot/imported/success_melodic_03a.wav-c746a3ea3545061f733e7c0b1c048fad.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

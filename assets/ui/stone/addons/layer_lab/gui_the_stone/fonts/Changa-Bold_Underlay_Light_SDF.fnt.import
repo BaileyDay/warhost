@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://bfdytx7n0g150"
+path="res://.godot/imported/Changa-Bold_Underlay_Light_SDF.fnt-bbf10cf327d7e6b11f03330db7865430.fontdata"
+
+[deps]
+
+source_file="res://assets/ui/stone/addons/layer_lab/gui_the_stone/fonts/Changa-Bold_Underlay_Light_SDF.fnt"
+dest_files=["res://.godot/imported/Changa-Bold_Underlay_Light_SDF.fnt-bbf10cf327d7e6b11f03330db7865430.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

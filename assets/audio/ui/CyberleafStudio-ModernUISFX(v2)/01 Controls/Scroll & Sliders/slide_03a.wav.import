@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://l27fdv2gt1kt"
+path="res://.godot/imported/slide_03a.wav-3b919556ab4a9f15bad15b8cfa550229.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/01 Controls/Scroll & Sliders/slide_03a.wav"
+dest_files=["res://.godot/imported/slide_03a.wav-3b919556ab4a9f15bad15b8cfa550229.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

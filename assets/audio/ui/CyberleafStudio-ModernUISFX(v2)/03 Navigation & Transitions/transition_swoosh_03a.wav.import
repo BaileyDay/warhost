@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cbfhlh054sl4l"
+path="res://.godot/imported/transition_swoosh_03a.wav-06861d31bb7adce4a49cdab81ed7b75a.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/03 Navigation & Transitions/transition_swoosh_03a.wav"
+dest_files=["res://.godot/imported/transition_swoosh_03a.wav-06861d31bb7adce4a49cdab81ed7b75a.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

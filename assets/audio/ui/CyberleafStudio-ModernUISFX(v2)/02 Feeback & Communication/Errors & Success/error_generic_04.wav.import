@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://1p7ylo6gcpto"
+path="res://.godot/imported/error_generic_04.wav-49b18a5088e16dd1dd1c571653acf2ed.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/02 Feeback & Communication/Errors & Success/error_generic_04.wav"
+dest_files=["res://.godot/imported/error_generic_04.wav-49b18a5088e16dd1dd1c571653acf2ed.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

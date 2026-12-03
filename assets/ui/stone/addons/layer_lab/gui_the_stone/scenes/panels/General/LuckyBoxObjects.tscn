@@ -1,0 +1,452 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/layer_lab/gui_the_stone/runtime/responsive_panel.gd" id="1_rgt0g"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Background.png" id="2_ajdmt"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Bold_Underlay_SDF.res" id="3_nrfgm"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Bronze.png" id="4_f2vn2"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Silver.png" id="5_e8wcg"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Gold.png" id="6_qlts4"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Platinum.png" id="7_5k5m7"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Diamond.png" id="8_lwv0b"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Bronze_Open.png" id="9_urhsc"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Silver_Open.png" id="10_jist7"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Gold_Open.png" id="11_87lhk"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Platinum_Open.png" id="12_4tlm0"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Diamond_Open.png" id="13_3dugo"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Bronze_OpenLight.png" id="14_kk87i"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Silver_OpenLight.png" id="15_ksaqw"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Gold_OpenLight.png" id="16_et6fo"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Platinum_OpenLight.png" id="17_e7f00"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Chest_Luckybox_Diamond_OpenLight.png" id="18_vjnr7"]
+
+[sub_resource type="LabelSettings" id="LabelSettings_h7le5"]
+line_spacing = 0.0
+font = ExtResource("3_nrfgm")
+font_size = 35
+font_color = Color(0.8352941, 0.7137255, 0.4862745, 1)
+shadow_size = 7
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(2.3972602, 2.3972602)
+
+[node name="LuckyBoxObjects" type="Control" unique_id=1085642720]
+custom_minimum_size = Vector2(1920, 1080)
+layout_mode = 3
+anchors_preset = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+script = ExtResource("1_rgt0g")
+design_size = Vector2(1920, 1080)
+metadata/unity_prefab_path = "Assets/Layer Lab/GUI-TheStone/Prefabs/Prefabs_DemoScene/LuckyBoxObjects.prefab"
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_design_width = 1920.0
+metadata/ui_convert_design_height = 1080.0
+metadata/ui_convert_orientation = "landscape"
+metadata/ui_convert_translucent_seam_merge_count = 0
+metadata/ui_convert_interaction_schema = 1
+
+[node name="DesignCanvas" type="Control" parent="." unique_id=2019844537]
+custom_minimum_size = Vector2(1920, 1080)
+anchors_preset = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+metadata/unity_source_root = "LuckyBoxObjects"
+metadata/ui_convert_design_width = 1920.0
+metadata/ui_convert_design_height = 1080.0
+metadata/ui_convert_orientation = "landscape"
+metadata/ui_convert_interaction = {
+"key": "root",
+"kind": ""
+}
+
+[node name="Background" type="TextureRect" parent="DesignCanvas" unique_id=1579139636]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+pivot_offset = Vector2(960, 540)
+mouse_filter = 2
+texture = ExtResource("2_ajdmt")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 0, 1920, 1080)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Popup" type="Control" parent="DesignCanvas" unique_id=1737158683]
+anchors_preset = 0
+offset_left = 910.0
+offset_top = 490.0
+offset_right = 1010.0
+offset_bottom = 590.0
+pivot_offset = Vector2(50, 50)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(910, 490, 100, 100)
+
+[node name="Text_Title" type="Label" parent="DesignCanvas/Popup" unique_id=2082389670]
+layout_mode = 0
+offset_left = -163.15576
+offset_top = -457.7658
+offset_right = 263.15582
+offset_bottom = -392.279
+pivot_offset = Vector2(213.15579, 32.74341)
+theme_override_colors/font_color = Color(0.8352941, 0.7137255, 0.4862745, 1)
+text = "LuckyBox Objects"
+label_settings = SubResource("LabelSettings_h7le5")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-163.15576, -457.4834, 426.31158, 65.48683)
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(277, 64.246574)
+
+[node name="Chest_Luckybox" type="Control" parent="DesignCanvas/Popup" unique_id=434420999]
+anchors_preset = 0
+offset_left = -765.44
+offset_top = -373.0
+offset_right = 865.44
+offset_bottom = -121.0
+pivot_offset = Vector2(815.44, 126)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 0.0,
+"paddingRight": 0.0,
+"paddingTop": 0.0,
+"spacing": 122.9
+}
+metadata/ui_convert_interaction = {
+"key": "root/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-765.44, -373, 1630.88, 252)
+
+[node name="Luckybox_Bronze" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox" unique_id=709290943]
+layout_mode = 0
+offset_top = 72.79996
+offset_right = 244.0
+offset_bottom = 251.99995
+pivot_offset = Vector2(122, 89.6)
+mouse_filter = 2
+texture = ExtResource("4_f2vn2")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 72.79996, 244, 179.2)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Silver" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox" unique_id=1322734750]
+layout_mode = 0
+offset_left = 342.32
+offset_top = 64.0
+offset_right = 586.32
+offset_bottom = 252.0
+pivot_offset = Vector2(122, 94)
+mouse_filter = 2
+texture = ExtResource("5_e8wcg")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(342.32, 64, 244, 188)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Gold" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox" unique_id=1960197106]
+layout_mode = 0
+offset_left = 684.64
+offset_top = 13.599976
+offset_right = 928.64
+offset_bottom = 251.99998
+pivot_offset = Vector2(122, 119.200005)
+mouse_filter = 2
+texture = ExtResource("6_qlts4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(684.64, 13.599976, 244, 238.40001)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Platinum" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox" unique_id=653734757]
+layout_mode = 0
+offset_left = 1026.96
+offset_right = 1270.96
+offset_bottom = 252.0
+pivot_offset = Vector2(122, 126)
+mouse_filter = 2
+texture = ExtResource("7_5k5m7")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1026.96, 0, 244, 252)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Diamond" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox" unique_id=359867129]
+layout_mode = 0
+offset_left = 1369.2798
+offset_top = 16.800018
+offset_right = 1630.8798
+offset_bottom = 252.00002
+pivot_offset = Vector2(130.79999, 117.6)
+mouse_filter = 2
+texture = ExtResource("8_lwv0b")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1369.2798, 16.800018, 261.6, 235.2)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Chest_Luckybox_Open" type="Control" parent="DesignCanvas/Popup" unique_id=693560564]
+anchors_preset = 0
+offset_left = -774.6401
+offset_top = -65.400024
+offset_right = 874.6401
+offset_bottom = 199.4
+pivot_offset = Vector2(824.6401, 132.40001)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 0.0,
+"paddingRight": 0.0,
+"paddingTop": 0.0,
+"spacing": 82.9
+}
+metadata/ui_convert_interaction = {
+"key": "root/1/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-774.6401, -65.400024, 1649.2802, 264.80002)
+
+[node name="Luckybox_Bronze" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_Open" unique_id=1623308651]
+layout_mode = 0
+offset_left = 3.0517578e-05
+offset_top = 24.00003
+offset_right = 255.20003
+offset_bottom = 264.80005
+pivot_offset = Vector2(127.6, 120.40001)
+mouse_filter = 2
+texture = ExtResource("9_urhsc")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(3.0517578e-05, 24.00003, 255.2, 240.8)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Silver" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_Open" unique_id=357874280]
+layout_mode = 0
+offset_left = 321.52002
+offset_top = 17.600006
+offset_right = 587.12
+offset_bottom = 264.8
+pivot_offset = Vector2(132.79999, 123.59999)
+mouse_filter = 2
+texture = ExtResource("10_jist7")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(321.52002, 17.600006, 265.6, 247.2)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Gold" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_Open" unique_id=619068781]
+layout_mode = 0
+offset_left = 653.44006
+offset_top = 13.600006
+offset_right = 941.44006
+offset_bottom = 264.8
+pivot_offset = Vector2(144, 125.59999)
+mouse_filter = 2
+texture = ExtResource("11_87lhk")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(653.44006, 13.600006, 288, 251.2)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Platinum" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_Open" unique_id=1444932030]
+layout_mode = 0
+offset_left = 1007.75995
+offset_top = 8.0
+offset_right = 1293.36
+offset_bottom = 264.80002
+pivot_offset = Vector2(142.80002, 128.40001)
+mouse_filter = 2
+texture = ExtResource("12_4tlm0")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1007.75995, 8, 285.6, 256.80002)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Diamond" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_Open" unique_id=856270499]
+layout_mode = 0
+offset_left = 1359.6802
+offset_right = 1649.2802
+offset_bottom = 264.80002
+pivot_offset = Vector2(144.79999, 132.40001)
+mouse_filter = 2
+texture = ExtResource("13_3dugo")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1359.6802, 0, 289.6, 264.80002)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Chest_Luckybox_OpenLight" type="Control" parent="DesignCanvas/Popup" unique_id=82839569]
+anchors_preset = 0
+offset_left = -847.52
+offset_top = 184.20001
+offset_right = 947.52
+offset_bottom = 529.80005
+pivot_offset = Vector2(897.52, 172.80002)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 0.0,
+"paddingRight": 0.0,
+"paddingTop": 0.0,
+"spacing": -117.8
+}
+metadata/ui_convert_interaction = {
+"key": "root/1/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-847.52, 184.20001, 1795.04, 345.6)
+
+[node name="Luckybox_Bronze" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_OpenLight" unique_id=2022307324]
+layout_mode = 0
+offset_left = 1.5258789e-05
+offset_top = 3.1999512
+offset_right = 434.40002
+offset_bottom = 345.59995
+pivot_offset = Vector2(217.20001, 171.2)
+mouse_filter = 2
+texture = ExtResource("14_kk87i")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/3/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1.5258789e-05, 3.1999512, 434.4, 342.4)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Silver" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_OpenLight" unique_id=614559710]
+layout_mode = 0
+offset_left = 340.15997
+offset_top = 3.1999512
+offset_right = 774.55994
+offset_bottom = 345.59995
+pivot_offset = Vector2(217.19998, 171.2)
+mouse_filter = 2
+texture = ExtResource("15_ksaqw")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/3/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(340.15997, 3.1999512, 434.4, 342.4)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Gold" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_OpenLight" unique_id=220256806]
+layout_mode = 0
+offset_left = 680.32
+offset_top = 3.1999512
+offset_right = 1114.72
+offset_bottom = 345.59995
+pivot_offset = Vector2(217.19998, 171.2)
+mouse_filter = 2
+texture = ExtResource("16_et6fo")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/3/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(680.32, 3.1999512, 434.4, 342.4)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Platinum" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_OpenLight" unique_id=658539155]
+layout_mode = 0
+offset_left = 1020.48
+offset_top = 2.3999634
+offset_right = 1454.88
+offset_bottom = 345.59998
+pivot_offset = Vector2(217.20001, 171.6)
+mouse_filter = 2
+texture = ExtResource("17_e7f00")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/3/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1020.48, 2.3999634, 434.4, 343.2)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Luckybox_Diamond" type="TextureRect" parent="DesignCanvas/Popup/Chest_Luckybox_OpenLight" unique_id=2105605060]
+layout_mode = 0
+offset_left = 1360.6399
+offset_right = 1795.0399
+offset_bottom = 345.6
+pivot_offset = Vector2(217.20001, 172.8)
+mouse_filter = 2
+texture = ExtResource("18_vjnr7")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/3/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1360.6399, 0, 434.4, 345.6)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)

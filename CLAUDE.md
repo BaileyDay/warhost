@@ -63,6 +63,12 @@ committing, look at `git status` and stage only the files you changed: never `gi
 - **Head counts float above regiments** in white MedievalSharp lettering with a thin black
   outline (`assets/fonts`, SIL Open Font License). The owner rejected a heavier comic
   font as "too thick and modern looking".
+- **A stone GUI and GUI sounds** (asked for after M3, from packs the owner bought). See
+  "GUI" below.
+- **The game opens on a main menu** (asked for after M3, despite "no menus before M5"):
+  the game's name over a battle the computer plays against itself, and the choices for a
+  new world. Settings has a "Main menu" button to come back to it. The test scenarios
+  stay on the F keys.
 - **A settings menu and fullscreen exist** (asked for after M1), despite "no menus before M5".
 - **Do not chase fight balance.** Balance is expected to come from the faction stats, and
   the owner does not want time sunk into tuning fights or adding combat rules to force
@@ -90,6 +96,8 @@ screen-to-ground picking), `SoldierLayer.cs` (MultiMesh per team, the fallen),
 overlay of banners and selection outlines projected from the ground), `SceneryLayer.cs`
 (rocks, trees, ground cover from the nature kit), `BloodLayer.cs` (droplets and ground
 stains), `shaders/ground.gdshader`, `FixView.cs`,
+`MainMenu.cs` (the opening screen and new-world choices),
+`StoneTheme.cs` (the GUI look) and `UiAudio.cs` (GUI sounds),
 `GameSettings.cs` + `SettingsMenu.cs` (player preferences, saved to `user://settings.cfg`;
 view-only, nothing in them may reach the sim).
 
@@ -111,6 +119,7 @@ dotnet run --project runner -c Release -- run long_war --ticks 5200     # print 
 dotnet run --project runner -c Release -- replay some_recording.json     # play a recording, check every hash
 dotnet run --project runner -c Release -- bench                          # 10,000-soldier benchmark
 dotnet run --project runner -c Release -- run generated:4:1234 --ticks 3000   # a generated map: players, seed
+dotnet run --project runner -c Release -- run generated:4:1234:forest --ticks 3000   # the same, deep forest
 godot --path .                               # run the game (main scene: view/Main.tscn)
 godot --path . --editor                      # open the editor
 godot --headless --path . --quit-after 30    # smoke-run the main scene without a window
@@ -210,9 +219,20 @@ where the scanner cannot see.
   players, 1024 for three, 1600 for eight.
 - Each candidate map is checked with `Simulation.EverythingIsReachable`; a layout that
   walls off a town or a mine is thrown away and the next candidate tried.
-- A generated map has no file. Its name is its recipe, `generated:PLAYERS:SEED`, and that
-  is what a replay stores and what the runner accepts as a scenario.
-- In the game, G starts a new generated match and Settings sets the number of players.
+- A generated map has no file. Its name is its recipe, `generated:PLAYERS:SEED`, with
+  `:forest` (or `:open`) and then the peoples in side order added when they are not the
+  defaults (`generated:4:1234:forest:orc+human+elf`). That is what a replay stores and what
+  the runner accepts as a scenario. Anything that changes the map or who is on it must be
+  in the recipe, or replays of it will not match.
+- **Two styles** (`MapStyle`). Open country is scattered rock and woods. **Deep forest**
+  (asked for by the owner, after a well-known kind of map in other strategy games: it is
+  our own generator and our own name, not a copy of anyone's map) is woods from edge to
+  edge: each town in a clearing, a winding road to the middle, a road to each neighbour
+  past the mine they will fight over, and tracks to the other mines. The roads are worked
+  out once as distances and angles from the middle and repeated for each player. Towns
+  sit 70 m further out than in open country so there is road between the clearings.
+- The game starts on the main menu (`view/MainMenu.cs`), which is where a new world is
+  made: land, players, your people, seed. G starts another with the same choices.
 
 ## Determinism in practice (M2)
 
@@ -331,7 +351,36 @@ where the scanner cannot see.
 - Kit scenes live in `assets/nature/scenes`, with the kit's own wind shaders in
   `assets/nature/materials`. They are drawn through MultiMeshes batched per 96 m chunk.
   Ground cover casts no shadows and is hidden beyond about 230 m.
+- Deep inside a wood (`DeepWoods` cells from its edge) trees are fewer and larger, one
+  model per stretch, with no undergrowth and no shadows: a forest map has tens of
+  thousands of trees and drawing them all with care cost most of the frame rate.
 - Decoration uses floats and `System.Random` freely. None of it may be read by the sim.
+
+## GUI (view only)
+
+- The look comes from Layer Lab's "GUI - The Stone" pack (`assets/ui/stone`) through
+  `view/StoneTheme.cs`; sounds from Cyberleaf's "Modern UI SFX" (`assets/audio/ui`)
+  through `view/UiAudio.cs`. Both packs are paid, licensed assets: their licence files
+  are in their folders, and the packs must not be redistributed outside a built game.
+- **Never squeeze the pack's art.** Its pieces are drawn large (a button is 159 x 77)
+  with nine-slice margins that cover nearly the whole picture, so a piece only looks
+  right at its drawn size or a clean fraction of it. `StoneTheme` shows everything at
+  `Scale` (0.3 of drawn size in canvas units, which is one art pixel per screen pixel
+  at 4K because the canvas is 1152 x 648 stretched) and scales the margins with it.
+  The margins themselves are the ones in the pack's own scenes
+  (`assets/ui/stone/.../scenes/panels`): look there before adding a new piece. A first
+  GUI pass ignored this and every button and panel came out crushed.
+- Textures keep full detail and are given a smaller reported size
+  (`ImageTexture.SetSizeOverride`), with mipmaps. Do not resize the images.
+- Call `StoneTheme.Dress(control)` on each top-level piece of GUI: it sets the theme and
+  the mipmap filter. Text is MedievalSharp with a soft shadow, not an outline. The
+  developer read-out and the key help stay in the plain default font on purpose.
+- Fixed-height pieces (buttons, the title plaque, resource bars, ribbons) stretch
+  sideways only. Give them a minimum width at least as wide as their two ends.
+- No sound on hover. Sounds are for things the player did.
+- HUD buttons are never focusable, so Space stays "pause".
+- Print Screen saves a full-size screenshot to `user://` (the path is printed), which is
+  the way to inspect the GUI closely: the editor bridge's screenshots are scaled down.
 
 ## Code conventions
 

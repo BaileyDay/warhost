@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cutiiclaanrtf"
+path="res://.godot/imported/notification_generic_01.wav-d299e94d19c7cd061b5ba42a081e1538.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/02 Feeback & Communication/Notifications/notification_generic_01.wav"
+dest_files=["res://.godot/imported/notification_generic_01.wav-d299e94d19c7cd061b5ba42a081e1538.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

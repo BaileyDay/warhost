@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://67nxsx0ux7ac"
+path="res://.godot/imported/button_press_snappy_07b.wav-1d4ec410b650630c9c201c53c48c92f2.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/01 Controls/Button Presses/button_press_snappy_07b.wav"
+dest_files=["res://.godot/imported/button_press_snappy_07b.wav-1d4ec410b650630c9c201c53c48c92f2.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

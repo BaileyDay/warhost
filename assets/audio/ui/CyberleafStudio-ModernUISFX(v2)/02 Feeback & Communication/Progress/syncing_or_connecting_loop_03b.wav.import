@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://d0fghfjch26lt"
+path="res://.godot/imported/syncing_or_connecting_loop_03b.wav-919663fb6fba58b8c04f0db620258bb9.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/02 Feeback & Communication/Progress/syncing_or_connecting_loop_03b.wav"
+dest_files=["res://.godot/imported/syncing_or_connecting_loop_03b.wav-919663fb6fba58b8c04f0db620258bb9.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

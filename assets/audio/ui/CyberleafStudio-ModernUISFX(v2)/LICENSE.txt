@@ -1,0 +1,38 @@
+LICENSE (June 2021)
+----------------------
+
+"Modern UI SFX" is a sound effects pack created by Andrea Baroni for Cyberleaf Studio.
+Copyright © 2021 Andrea Baroni / Cyberleaf Studio. All rights reserved.
+
+
+GRANT OF LICENSE:
+This license grants you a non-exclusive, worldwide, royalty-free license to use the included audio assets in commercial and non-commercial projects, including games, films, videos, applications, and other media productions.
+
+The audio assets are provided under a royalty-free model, meaning no additional license fees are required beyond the initial purchase of this package.
+
+
+RESTRICTIONS:
+The audio assets may not be:
+• redistributed, sublicensed, shared, or made available as standalone files
+• resold or included in another asset pack, music library, or competing product
+• distributed in a way that allows end users to easily extract the original audio files
+
+The audio files must be incorporated into a larger project and must not be accessible as isolated downloadable assets.
+
+You may not claim ownership of the audio assets.
+
+Modification of the audio assets for use within a project (e.g., editing, looping, mixing with other elements) is permitted.
+
+
+ATTRIBUTION (OPTIONAL FOR PAID LICENSES):
+If you choose to credit the audio (which is greatly appreciated), please include at least one of the following:
+• Andrea Baroni
+• Cyberleaf Studio
+
+You may also include: https://andreabaroni.com
+
+
+CONTACT:
+For questions, customizations, or clarifications:
+https://andreabaroni.com
+cyberleafstudio@gmail.com

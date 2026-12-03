@@ -4,9 +4,23 @@ using System.Globalization;
 
 namespace Warhost.Sim
 {
+    /// <summary>The lie of the land on a generated map.</summary>
+    public enum MapStyle : byte
+    {
+        /// <summary>Open country with scattered rock and woods.</summary>
+        Open = 0,
+        /// <summary>
+        /// Woods from edge to edge. Each town sits in its own clearing, and the only ways
+        /// between them are a few narrow roads through the trees: every approach is a
+        /// chokepoint, and armies cannot spread out until they reach a clearing.
+        /// </summary>
+        Forest = 1,
+    }
+
     /// <summary>What kind of map to generate.</summary>
     public sealed class MapGenOptions
     {
+        public MapStyle Style = MapStyle.Open;
         /// <summary>2 to 8.</summary>
         public int Players = 3;
         public ulong Seed = 1;
@@ -43,26 +57,62 @@ namespace Warhost.Sim
         private const int AreaPerBlob = 14000;          // square metres of map per piece of terrain
         private const int Attempts = 8;
 
-        /// <summary>Map edge length in metres for a player count.</summary>
-        public static int MapSize(int players)
+        // A forest map: towns a little further apart, so there is road between their
+        // clearings even with two players, and less ground beyond the ring, since nothing
+        // out there but the flank mines is ever seen.
+        private const int ForestExtraRadius = 70, ForestMargin = 190;
+
+        /// <summary>Distance of the towns from the middle of the map, in metres.</summary>
+        private static int Ring(int players, MapStyle style)
         {
-            int size = 2 * (RingRadius[players] + Margin);
+            return RingRadius[players] + (style == MapStyle.Forest ? ForestExtraRadius : 0);
+        }
+
+        /// <summary>Map edge length in metres for a player count.</summary>
+        public static int MapSize(int players, MapStyle style = MapStyle.Open)
+        {
+            int size = 2 * (Ring(players, style) + (style == MapStyle.Forest ? ForestMargin : Margin));
             return (size + 63) / 64 * 64;
         }
 
-        /// <summary>A short name that identifies a generated map, such as "generated:4:1234". Replays store it.</summary>
+        /// <summary>
+        /// A short name that identifies a generated map, such as "generated:4:1234", or
+        /// "generated:4:1234:forest" for a style other than open country. Replays store it.
+        /// </summary>
         public static string Describe(MapGenOptions options)
         {
-            return DescriptorPrefix + options.Players.ToString(CultureInfo.InvariantCulture) + ":"
+            string text = DescriptorPrefix + options.Players.ToString(CultureInfo.InvariantCulture) + ":"
                 + options.Seed.ToString(CultureInfo.InvariantCulture);
+            // Who plays which people is part of the recipe too, when it is not the usual
+            // order: "generated:4:1234:forest:orc+human+elf".
+            bool usual = options.Factions.Length == DefaultFactions.Length;
+            for (int i = 0; usual && i < DefaultFactions.Length; i++) usual = options.Factions[i] == DefaultFactions[i];
+            if (!usual) return text + (options.Style == MapStyle.Forest ? ":forest:" : ":open:") + string.Join("+", options.Factions);
+            return text + (options.Style == MapStyle.Forest ? ":forest" : "");
         }
+
+        private static readonly string[] DefaultFactions = { "human", "orc", "elf" };
 
         public static bool TryParseDescriptor(string text, out MapGenOptions options)
         {
             options = new MapGenOptions();
             if (text == null || !text.StartsWith(DescriptorPrefix, StringComparison.Ordinal)) return false;
             string[] parts = text.Substring(DescriptorPrefix.Length).Split(':');
-            if (parts.Length != 2) return false;
+            if (parts.Length < 2 || parts.Length > 4) return false;
+            if (parts.Length >= 3)
+            {
+                if (parts[2] == "forest") options.Style = MapStyle.Forest;
+                else if (parts[2] != "open") return false;
+            }
+            if (parts.Length == 4)
+            {
+                string[] factions = parts[3].Split('+');
+                for (int i = 0; i < factions.Length; i++)
+                {
+                    if (factions[i].Length == 0) return false;
+                }
+                options.Factions = factions;
+            }
             if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out options.Players)) return false;
             if (!ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out options.Seed)) return false;
             return options.Players >= MinPlayers && options.Players <= MaxPlayers;
@@ -94,16 +144,16 @@ namespace Warhost.Sim
         private static ScenarioDef Build(MapGenOptions options, SimConfig config, int attempt)
         {
             int n = options.Players;
-            SimRng rng = new SimRng(options.Seed * 2654435761UL + (ulong)attempt * 97UL + (ulong)n);
-            int size = MapSize(n);
-            int radius = RingRadius[n];
+            SimRng rng = new SimRng(options.Seed * 2654435761UL + (ulong)attempt * 97UL + (ulong)n + (ulong)options.Style * 7919UL);
+            int size = MapSize(n, options.Style);
+            int radius = Ring(n, options.Style);
             int centre = size / 2;
             int share = AngleTable.Steps / n;                       // one player's slice of the circle
             int turn = rng.NextInt(AngleTable.Steps);               // the whole map is turned by a random amount
 
             ScenarioDef def = new ScenarioDef();
             def.Name = n + " players";
-            def.Description = "Generated map for " + n + " players, seed " + options.Seed.ToString(CultureInfo.InvariantCulture)
+            def.Description = (options.Style == MapStyle.Forest ? "Deep forest for " : "Generated map for ") + n + " players, seed " + options.Seed.ToString(CultureInfo.InvariantCulture)
                 + ". " + size + " m across. Take mines for gold, train soldiers, destroy the other headquarters.";
             def.Seed = options.Seed;
             def.TeamCount = n;
@@ -183,6 +233,12 @@ namespace Warhost.Sim
                 def.MineY[m] = Fix.FromInt(mineY[m]);
             }
 
+            if (options.Style == MapStyle.Forest)
+            {
+                def.Blocked = Forest(rng, config.CellSizeUnits, n, size, radius, centre, share, turn, def, townX, townY, mineX, mineY);
+                return def;
+            }
+
             // ---- rock and woods: placed for one share, repeated for every player ------------
             int cell = config.CellSizeUnits;
             int wanted = size * size / n / AreaPerBlob;
@@ -216,6 +272,162 @@ namespace Warhost.Sim
             }
             def.Blocked = blocked.ToArray();
             return def;
+        }
+
+        // ---- the deep forest ---------------------------------------------------------------------
+
+        private const int TownClearing = 74;            // metres of open ground round a headquarters
+        private const int MineClearing = 22;
+        private const int CentreClearing = 40;
+        private const int RoadHalfWidth = 9;            // roads are 18 m wide: about twenty men abreast
+
+        /// <summary>
+        /// Woods everywhere, with clearings and roads cut out of them. The cutting is
+        /// worked out once, as distances and angles from the middle of the map, and
+        /// repeated for every player turned to their place, so everyone has the same
+        /// roads in front of them.
+        ///
+        /// Each player gets: a clearing for the town and the ground in front of it; a
+        /// winding road to the middle; a road to each neighbour that passes the mine they
+        /// will fight over; and a clearing and a track for every other mine.
+        /// </summary>
+        private static CellRect[] Forest(SimRng rng, int cell, int n, int size, int radius, int centre, int share, int turn,
+            ScenarioDef def, int[] townX, int[] townY, List<int> mineX, List<int> mineY)
+        {
+            int cells = size / cell;
+            bool[] open = new bool[cells * cells];
+
+            // How far the roads wander off the straight line, as a turn about the middle of
+            // the map. Drawn once: the same wander for every player.
+            int wander = share / 9;
+            int bendA = rng.NextInt(2 * wander + 1) - wander, bendB = rng.NextInt(2 * wander + 1) - wander;
+            int bendC = rng.NextInt(2 * wander + 1) - wander, bendD = rng.NextInt(2 * wander + 1) - wander;
+            int pushC = 74 + rng.NextInt(16), pushD = 74 + rng.NextInt(16);        // percent of the ring radius
+
+            Circle(open, cells, cell, centre, centre, CentreClearing);
+            for (int m = 0; m < mineX.Count; m++) Circle(open, cells, cell, mineX[m], mineY[m], MineClearing);
+
+            for (int k = 0; k < n; k++)
+            {
+                int angle = turn + k * share;
+                int tx = townX[k], ty = townY[k];
+
+                // The town, and the ground in front of it where regiments form up.
+                Circle(open, cells, cell, tx, ty, TownClearing);
+                // (Barracks muster their regiments in rows up to about 120 m out, 60 m wide.)
+                Road(open, cells, cell, tx, ty, tx + def.Towns[k].FaceX * 95, ty + def.Towns[k].FaceY * 95, 44);
+
+                // The road to the middle, in three legs. On the bigger maps it passes the inner mine.
+                Polar(centre, radius * 70 / 100, angle + bendA, out int a1x, out int a1y);
+                Polar(centre, radius * (n >= 5 ? 45 : 36) / 100, angle + (n >= 5 ? 0 : bendB), out int a2x, out int a2y);
+                Road(open, cells, cell, tx, ty, a1x, a1y, RoadHalfWidth);
+                Road(open, cells, cell, a1x, a1y, a2x, a2y, RoadHalfWidth);
+                Road(open, cells, cell, a2x, a2y, centre, centre, RoadHalfWidth);
+
+                // The road to the next town round the ring, by way of the mine between the two.
+                int next = (k + 1) % n;
+                Polar(centre, radius * 52 / 100, angle + share / 2, out int midX, out int midY);
+                Polar(centre, radius * pushC / 100, angle + share / 4 + bendC, out int c1x, out int c1y);
+                Polar(centre, radius * pushD / 100, angle + share * 3 / 4 + bendD, out int c2x, out int c2y);
+                Road(open, cells, cell, tx, ty, c1x, c1y, RoadHalfWidth);
+                Road(open, cells, cell, c1x, c1y, midX, midY, RoadHalfWidth);
+                Road(open, cells, cell, midX, midY, c2x, c2y, RoadHalfWidth);
+                Road(open, cells, cell, c2x, c2y, townX[next], townY[next], RoadHalfWidth);
+
+                // Tracks to the player's own mines: the one behind the town, the one to the
+                // side, and from there out to the one on the flank.
+                Polar(centre, radius + 92, angle, out int behindX, out int behindY);
+                Polar(centre, radius + 7, angle + AngleTable.Steps * 27 / 360, out int sideX, out int sideY);
+                Polar(centre, radius + 127, angle + share / 2, out int flankX, out int flankY);
+                Road(open, cells, cell, tx, ty, behindX, behindY, RoadHalfWidth);
+                Road(open, cells, cell, tx, ty, sideX, sideY, RoadHalfWidth);
+                Road(open, cells, cell, sideX, sideY, flankX, flankY, RoadHalfWidth - 2);
+            }
+
+            // Everything not cut open is woods. One box per run of cells in a row, with
+            // runs that repeat exactly on the row below folded into the box above.
+            List<CellRect> woods = new List<CellRect>();
+            List<int> above = new List<int>(), current = new List<int>();
+            for (int y = 0; y < cells; y++)
+            {
+                current.Clear();
+                int x = 0;
+                while (x < cells)
+                {
+                    if (open[y * cells + x]) { x++; continue; }
+                    int start = x;
+                    while (x < cells && !open[y * cells + x]) x++;
+
+                    int found = -1;
+                    for (int a = 0; a < above.Count && found < 0; a++)
+                    {
+                        CellRect up = woods[above[a]];
+                        if (up.X == start && up.W == x - start) found = above[a];
+                    }
+                    if (found >= 0)
+                    {
+                        CellRect grown = woods[found];
+                        grown.H++;
+                        woods[found] = grown;
+                    }
+                    else
+                    {
+                        found = woods.Count;
+                        woods.Add(new CellRect(start, y, x - start, 1, TerrainKind.Forest));
+                    }
+                    current.Add(found);
+                }
+                List<int> swap = above;
+                above = current;
+                current = swap;
+            }
+            return woods.ToArray();
+        }
+
+        /// <summary>Opens every cell whose middle is within the radius of a point. All in metres.</summary>
+        private static void Circle(bool[] open, int cells, int cell, int x, int y, int radius)
+        {
+            Road(open, cells, cell, x, y, x, y, radius);
+        }
+
+        /// <summary>Opens every cell whose middle is within a distance of the line from a to b. All in metres.</summary>
+        private static void Road(bool[] open, int cells, int cell, int ax, int ay, int bx, int by, int halfWidth)
+        {
+            int x0 = ((ax < bx ? ax : bx) - halfWidth) / cell - 1, x1 = ((ax > bx ? ax : bx) + halfWidth) / cell + 1;
+            int y0 = ((ay < by ? ay : by) - halfWidth) / cell - 1, y1 = ((ay > by ? ay : by) + halfWidth) / cell + 1;
+            if (x0 < 0) x0 = 0;
+            if (y0 < 0) y0 = 0;
+            if (x1 > cells - 1) x1 = cells - 1;
+            if (y1 > cells - 1) y1 = cells - 1;
+
+            // Measured in half metres, so a cell's middle is a whole number.
+            long pax = 2L * ax, pay = 2L * ay, abx = 2L * (bx - ax), aby = 2L * (by - ay);
+            long length2 = abx * abx + aby * aby;
+            long limit = 4L * halfWidth * halfWidth;
+            for (int cy = y0; cy <= y1; cy++)
+            {
+                for (int cx = x0; cx <= x1; cx++)
+                {
+                    long apx = 2L * cx * cell + cell - pax, apy = 2L * cy * cell + cell - pay;
+                    long along = apx * abx + apy * aby;
+                    bool inside;
+                    if (length2 == 0 || along <= 0)
+                    {
+                        inside = apx * apx + apy * apy <= limit;
+                    }
+                    else if (along >= length2)
+                    {
+                        long bpx = apx - abx, bpy = apy - aby;
+                        inside = bpx * bpx + bpy * bpy <= limit;
+                    }
+                    else
+                    {
+                        long cross = apx * aby - apy * abx;
+                        inside = cross * cross <= limit * length2;
+                    }
+                    if (inside) open[cy * cells + cx] = true;
+                }
+            }
         }
 
         /// <summary>True if a piece of terrain here leaves towns, their approaches, mines and the roads between neighbours open.</summary>

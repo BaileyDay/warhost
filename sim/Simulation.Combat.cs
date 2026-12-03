@@ -68,6 +68,8 @@ namespace Warhost.Sim
                 _hitFromX[_hitCount] = (int)dx;
                 _hitFromY[_hitCount] = (int)dy;
                 _hitUnit[_hitCount] = _unitType[t];
+                _hitAttacker[_hitCount] = i;
+                _hitVictim[_hitCount] = t;
                 _lastHitFromX[t] = (int)dx;
                 _lastHitFromY[t] = (int)dy;
                 _hitCount++;

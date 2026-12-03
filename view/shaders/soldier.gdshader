@@ -16,9 +16,33 @@ uniform int idle_style = 0;
 // atkQ is how limp the body has gone (0 = still stiff, 63 = fully slack) and atk_id is a
 // pose number (0..255) that picks how this one body's limbs end up.
 uniform bool ragdoll = false;
+// Set on the soldiers' materials (living and fallen), not on gibs. The instance colour then
+// carries more than the side's colour: each channel is  whole + 0.25 + 0.5 * colour, where
+// the whole part of r is how much red blood the soldier wears (0..15), of g how much orc
+// green, and of b a number that picks its own splatter pattern.
+uniform bool blood_coded = false;
 
 varying vec4 v_custom;
 varying float v_local_y;
+varying vec3 v_model;       // where on the body, before any animation: blood stays put on it
+
+float hash13(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+
+// Smooth blotchy noise over the body, 0..1: where it is high, blood shows first.
+float splat_noise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(hash13(i), hash13(i + vec3(1.0, 0.0, 0.0)), f.x),
+			mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), f.x), f.y);
+	float b = mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), f.x),
+			mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
+	return mix(a, b, f.z);
+}
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -29,6 +53,7 @@ float hash12(vec2 p) {
 void vertex() {
 	v_custom = INSTANCE_CUSTOM;
 	v_local_y = VERTEX.y;
+	v_model = VERTEX;
 
 	if (ragdoll) {
 		// ==================== THE FALLEN: A BODY WITH NO STRENGTH IN IT ====================
@@ -454,8 +479,37 @@ void fragment() {
 	float selected = mod(flags, 2.0);
 	float hit_flash = mod(floor(flags / 4.0), 2.0);
 
-	vec3 team_linear = pow(max(v_custom.rgb, vec3(0.0)), vec3(2.2));
+	vec3 team_srgb = v_custom.rgb;
+	float blood_red = 0.0;
+	float blood_green = 0.0;
+	float pattern = 0.0;
+	if (blood_coded) {
+		blood_red = floor(v_custom.r) / 15.0;
+		blood_green = floor(v_custom.g) / 15.0;
+		pattern = floor(v_custom.b);
+		team_srgb = (fract(v_custom.rgb) - 0.25) * 2.0;
+	}
+	vec3 team_linear = pow(max(team_srgb, vec3(0.0)), vec3(2.2));
 	vec3 base = mix(COLOR.rgb * team_linear, COLOR.rgb, UV.x);
+
+	// Blood from the fighting: splatter that spreads over the body as more lands on it,
+	// thickest on the front, the upper body and the weapon. Each soldier has its own pattern.
+	float wet = 0.0;
+	if (blood_red + blood_green > 0.0) {
+		vec3 at = v_model + vec3(pattern * 3.7, pattern * 1.3, pattern * 5.1);
+		float where_it_lands = 0.10 * smoothstep(-0.10, 0.30, v_model.x) + 0.08 * smoothstep(0.30, 1.00, v_model.y) - 0.08;
+		float n_red = 0.65 * splat_noise(at * 7.0) + 0.35 * splat_noise(at * 17.0) + where_it_lands;
+		float n_green = 0.65 * splat_noise(at * 7.0 + 41.0) + 0.35 * splat_noise(at * 17.0 + 23.0) + where_it_lands;
+		// Even a soldier wearing all the blood he can is about half covered, so the
+		// side's colour still shows and a melee does not turn into one red mass.
+		float red_edge = 1.0 - blood_red * 0.52;
+		float green_edge = 1.0 - blood_green * 0.52;
+		float red = blood_red > 0.0 ? smoothstep(red_edge - 0.03, red_edge + 0.05, n_red) : 0.0;
+		float green = blood_green > 0.0 ? smoothstep(green_edge - 0.03, green_edge + 0.05, n_green) : 0.0;
+		base = mix(base, vec3(0.17, 0.004, 0.007), red * 0.92);
+		base = mix(base, vec3(0.02, 0.10, 0.015), green * 0.92);
+		wet = max(red, green);
+	}
 
 	// Progressive blood-soaked grime on wounded soldiers (crimson for Humans/Elves, green-black for Orcs).
 	if (idle_style > 0 && shade < 0.90) {
@@ -474,5 +528,5 @@ void fragment() {
 	}
 
 	ALBEDO = lit;
-	ROUGHNESS = 0.78;
+	ROUGHNESS = mix(0.78, 0.32, wet);
 }

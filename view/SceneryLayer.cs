@@ -19,7 +19,16 @@ namespace Warhost.View
         private const string SceneFolder = "res://assets/nature/scenes/";
         private const float ChunkSize = 96f;
 
-        private enum Layer { Rock, Tree, Bush, Cover }
+        private enum Layer { Rock, Tree, DeepTree, Bush, Cover }
+
+        /// <summary>
+        /// Cells in from the edge of a wood at which its trees stop being drawn one by one
+        /// with care. A map that is all forest has tens of thousands of trees nobody ever
+        /// walks under or sees the foot of: past this depth they are fewer and larger,
+        /// one kind per stretch (so they batch), with no undergrowth and no shadows of
+        /// their own. The edge, which is what the player actually looks at, is unchanged.
+        /// </summary>
+        private const int DeepWoods = 4;
 
         /// <summary>One drawable mesh of a kit scene, with where it sits inside that scene.</summary>
         private sealed class Part
@@ -194,10 +203,17 @@ namespace Warhost.View
                     int d = depth[cy * map.Width + cx];
                     Vector3 at = new Vector3((cx + Range(0.15f, 0.85f)) * cell, 0f, (cy + Range(0.15f, 0.85f)) * cell);
 
+                    if (d >= DeepWoods)
+                    {
+                        // About one tree per 9 x 9 m, half as big again: the canopy still closes.
+                        if (Chance(0.05f)) PlaceTree(at, cx, cy, 1.45f, deep: true);
+                        continue;
+                    }
+
                     // About one tree per 6 x 6 m. Canopies are wider than that, so they close over.
                     if (Chance(0.11f))
                     {
-                        PlaceTree(at, cx, cy, d <= 1 ? 0.8f : 1f);
+                        PlaceTree(at, cx, cy, d <= 1 ? 0.8f : 1f, deep: false);
                     }
                     if (d <= 1 && Chance(0.55f))
                     {
@@ -220,7 +236,7 @@ namespace Warhost.View
             }
         }
 
-        private void PlaceTree(Vector3 at, int cx, int cy, float sizeFactor)
+        private void PlaceTree(Vector3 at, int cx, int cy, float sizeFactor, bool deep)
         {
             // Each stretch of woodland leans toward one kind of tree, so groves have character.
             float mix = Noise(cx / 34f, cy / 34f + 100f);
@@ -245,10 +261,14 @@ namespace Warhost.View
                 else { family = TallTrees; min = 0.7f; max = 0.95f; }
             }
 
-            Prop? tree = Pick(family);
+            // Deep in the woods every tree of a family in the same stretch is the same model,
+            // so a stretch draws in a couple of batches instead of fifteen.
+            Prop? tree = deep
+                ? Load(family[(Mathf.FloorToInt(at.X / ChunkSize) * 7 + Mathf.FloorToInt(at.Z / ChunkSize) * 13) % family.Length])
+                : Pick(family);
             if (tree == null) return;
             float scale = Range(min, max) * sizeFactor;
-            Add(Layer.Tree, tree, at, Range(0f, Mathf.Tau), new Vector3(scale, scale * Range(0.92f, 1.1f), scale));
+            Add(deep ? Layer.DeepTree : Layer.Tree, tree, at, Range(0f, Mathf.Tau), new Vector3(scale, scale * Range(0.92f, 1.1f), scale));
             TreeCount++;
         }
 
@@ -310,7 +330,7 @@ namespace Warhost.View
                     float thinning = 1f - outside / reach;          // dense at the edge, sparse far out
                     if (Chance(0.5f * thinning + 0.08f))
                     {
-                        PlaceTree(at, (int)(at.X / 2f), (int)(at.Z / 2f), 1.1f);
+                        PlaceTree(at, (int)(at.X / 2f), (int)(at.Z / 2f), 1.1f, deep: false);
                     }
                     else if (Chance(0.05f))
                     {
@@ -385,6 +405,12 @@ namespace Warhost.View
                     else if (layer == Layer.Bush)
                     {
                         node.VisibilityRangeEnd = 520f;
+                    }
+                    else if (layer == Layer.DeepTree)
+                    {
+                        // Under a closed canopy a tree's own shadow shows nowhere, and drawing
+                        // every one of them into the shadow map is most of what a forest costs.
+                        node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
                     }
                     AddChild(node);
                 }

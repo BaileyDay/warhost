@@ -1,0 +1,262 @@
+{
+  "schema_version": 1,
+  "package_id": "layer_lab.gui_the_stone",
+  "title": "GUI - The Stone for Godot",
+  "version": "1.2.0",
+  "publisher": "Layer Lab",
+  "godot": {
+    "minimum": "4.3",
+    "tested": "4.7.1"
+  },
+  "development_build": false,
+  "delivery": "editable_ui",
+  "panel_count": 30,
+  "demo": "res://addons/layer_lab/gui_the_stone/demo/PanelGallery.tscn",
+  "categories": [
+    "Component",
+    "General",
+    "PictoIcon"
+  ],
+  "panels": [
+    {
+      "name": "ActionText",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/ActionText.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/ActionText.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Complete",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Complete.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Complete.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Component_1",
+      "category": "Component",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/Component/Component_1.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/Component/Component_1.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Component_2",
+      "category": "Component",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/Component/Component_2.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/Component/Component_2.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "ItemIcons",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/ItemIcons.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/ItemIcons.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Items",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Items.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Items.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Language",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Language.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Language.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "LevelUp",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/LevelUp.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/LevelUp.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Login",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Login.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Login.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Lose",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Lose.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Lose.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "LuckyBox",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/LuckyBox.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/LuckyBox.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "LuckyBoxObjects",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/LuckyBoxObjects.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/LuckyBoxObjects.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Message",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Message.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Message.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Mission",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Mission.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Mission.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "MyInfo",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/MyInfo.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/MyInfo.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "MyInfoPopup",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/MyInfoPopup.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/MyInfoPopup.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Pause",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Pause.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Pause.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "PictoIcon_1",
+      "category": "PictoIcon",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/PictoIcon/PictoIcon_1.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/PictoIcon/PictoIcon_1.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "PictoIcon_2",
+      "category": "PictoIcon",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/PictoIcon/PictoIcon_2.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/PictoIcon/PictoIcon_2.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Popup",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Popup.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Popup.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Ranking",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Ranking.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Ranking.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Settings",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Settings.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Settings.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "ShopCoin",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/ShopCoin.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/ShopCoin.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "ShopGem",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/ShopGem.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/ShopGem.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "ShopSoulGem",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/ShopSoulGem.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/ShopSoulGem.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Signup",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Signup.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Signup.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Stage",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Stage.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Stage.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "StageLock",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/StageLock.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/StageLock.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "StageReady",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/StageReady.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/StageReady.png",
+      "design_width": 1920,
+      "design_height": 1080
+    },
+    {
+      "name": "Title",
+      "category": "General",
+      "scene": "res://addons/layer_lab/gui_the_stone/scenes/panels/General/Title.tscn",
+      "preview": "res://addons/layer_lab/gui_the_stone/previews/General/Title.png",
+      "design_width": 1920,
+      "design_height": 1080
+    }
+  ]
+}

@@ -242,5 +242,151 @@ namespace Warhost.Tests
             // Each second, every side is paid by its own headquarters.
             for (int t = 0; t < 8; t++) Assert.Equal(300 + 5 * sim.Config.HqIncome, sim.Gold(t));
         }
+
+        // ---- the deep forest ----------------------------------------------------------------------
+
+        private static ScenarioDef Forest(int players, ulong seed)
+        {
+            return MapGenerator.Generate(new MapGenOptions { Players = players, Seed = seed, Style = MapStyle.Forest }, TestData.Config());
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        [InlineData(6)]
+        [InlineData(7)]
+        [InlineData(8)]
+        public void Forest_IsMostlyWoods_WithEveryTownAndMineOnARoad(int players)
+        {
+            for (ulong seed = 1; seed <= 4; seed++)
+            {
+                ScenarioDef def = Forest(players, seed);
+                Assert.Equal(MapGenerator.MapSize(players, MapStyle.Forest), def.MapWidth);
+                Assert.NotEmpty(def.Blocked);                   // an empty list is the generator giving up
+                foreach (CellRect rect in def.Blocked) Assert.Equal(TerrainKind.Forest, rect.Kind);
+
+                Simulation sim = new Simulation(TestData.Config(), def);
+                Assert.True(sim.EverythingIsReachable(), players + " players, seed " + seed);
+
+                MapGrid map = sim.Map;
+                int woods = 0;
+                for (int y = 0; y < map.Height; y++)
+                {
+                    for (int x = 0; x < map.Width; x++)
+                    {
+                        if (map.KindAt(x, y) == TerrainKind.Forest) woods++;
+                    }
+                }
+                double share = (double)woods / map.CellCount;
+                Assert.InRange(share, 0.70, 0.93);
+
+                // Every soldier starts on open ground.
+                for (int i = 0; i < sim.HighWater; i++)
+                {
+                    Assert.False(map.IsBlockedCell(sim.PosX[i] >> map.CellShift, sim.PosY[i] >> map.CellShift), "soldier " + i + " starts in the trees");
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(4)]
+        [InlineData(7)]
+        public void Forest_TheOnlyWayBetweenTownsIsNarrow(int players)
+        {
+            // Walk the straight line between two neighbouring towns: it must run into trees.
+            // And nowhere between the clearings is the open ground wide: a road is a road.
+            ScenarioDef def = Forest(players, 3);
+            Simulation sim = new Simulation(TestData.Config(), def);
+            MapGrid map = sim.Map;
+            TownDef a = def.Towns[0], b = def.Towns[1 % players];
+            Assert.False(map.SegmentClear(a.X.Raw, a.Y.Raw, b.X.Raw, b.Y.Raw));
+
+            // Clearance is 10 a cell and cells are 2 m: more than 250 means open ground over
+            // 100 m across. Only the town clearings may be that roomy.
+            int roomy = 0;
+            for (int y = 0; y < map.Height; y++)
+            {
+                for (int x = 0; x < map.Width; x++)
+                {
+                    if (map.ClearanceOfCell(x, y) > 250) roomy++;
+                }
+            }
+            Assert.True(roomy < players * 600, roomy + " cells of wide open ground");
+        }
+
+        [Fact]
+        public void Forest_SameSeedSameWoods_AndNotTheOpenMap()
+        {
+            ScenarioDef one = Forest(4, 77), two = Forest(4, 77), other = Forest(4, 78), open = Make(4, 77);
+            Assert.Equal(one.Blocked.Length, two.Blocked.Length);
+            for (int i = 0; i < one.Blocked.Length; i++)
+            {
+                Assert.Equal(one.Blocked[i].X, two.Blocked[i].X);
+                Assert.Equal(one.Blocked[i].Y, two.Blocked[i].Y);
+                Assert.Equal(one.Blocked[i].W, two.Blocked[i].W);
+                Assert.Equal(one.Blocked[i].H, two.Blocked[i].H);
+            }
+            bool differs = one.Blocked.Length != other.Blocked.Length;
+            for (int i = 0; !differs && i < one.Blocked.Length; i++) differs = one.Blocked[i].X != other.Blocked[i].X || one.Blocked[i].W != other.Blocked[i].W;
+            Assert.True(differs, "two seeds gave the same forest");
+            Assert.NotEqual(open.MapWidth, one.MapWidth);
+        }
+
+        [Fact]
+        public void Forest_HasItsOwnRecipeName_AndTheOldNamesStillWork()
+        {
+            MapGenOptions forest = new MapGenOptions { Players = 5, Seed = 42, Style = MapStyle.Forest };
+            Assert.Equal("generated:5:42:forest", MapGenerator.Describe(forest));
+            Assert.True(MapGenerator.TryParseDescriptor("generated:5:42:forest", out MapGenOptions back));
+            Assert.Equal(MapStyle.Forest, back.Style);
+            Assert.Equal(5, back.Players);
+            Assert.Equal(42UL, back.Seed);
+
+            Assert.True(MapGenerator.TryParseDescriptor("generated:5:42", out MapGenOptions plain));
+            Assert.Equal(MapStyle.Open, plain.Style);
+            Assert.True(MapGenerator.TryParseDescriptor("generated:5:42:open", out _));
+            Assert.False(MapGenerator.TryParseDescriptor("generated:5:42:swamp", out _));
+        }
+
+        [Fact]
+        public void TheRecipeNameRemembersWhoPlaysWhichPeople()
+        {
+            // The player picked orcs: side one is orcs, and a replay must rebuild it that way.
+            MapGenOptions orcs = new MapGenOptions { Players = 3, Seed = 9, Factions = new[] { "orc", "human", "elf" } };
+            string name = MapGenerator.Describe(orcs);
+            Assert.Equal("generated:3:9:open:orc+human+elf", name);
+            Assert.True(MapGenerator.TryParseDescriptor(name, out MapGenOptions back));
+            Assert.Equal(new[] { "orc", "human", "elf" }, back.Factions);
+            Assert.Equal(MapStyle.Open, back.Style);
+
+            ScenarioDef first = MapGenerator.Generate(orcs, TestData.Config()), again = MapGenerator.Generate(back, TestData.Config());
+            Assert.Equal("orc", first.Towns[0].Unit);
+            Assert.Equal("human", first.Towns[1].Unit);
+            for (int t = 0; t < first.Towns.Length; t++) Assert.Equal(first.Towns[t].Unit, again.Towns[t].Unit);
+
+            Assert.Equal("generated:3:9:forest:elf+human+orc",
+                MapGenerator.Describe(new MapGenOptions { Players = 3, Seed = 9, Style = MapStyle.Forest, Factions = new[] { "elf", "human", "orc" } }));
+            Assert.False(MapGenerator.TryParseDescriptor("generated:3:9:open:orc++elf", out _));
+        }
+
+        [Fact]
+        public void Forest_ComputerPlayersFindTheirWayToTheMines()
+        {
+            ScenarioDef def = Forest(3, 5);
+            SimConfig config = TestData.Config();
+            Simulation sim = new Simulation(config, def);
+            AiDirector ai = new AiDirector(def, -1);
+            for (int t = 0; t < 4000; t++)
+            {
+                ai.BeforeTick(sim);
+                sim.Tick();
+            }
+            int held = 0;
+            foreach (CapturePoint point in sim.CapturePoints) if (point.Owner >= 0) held++;
+            Assert.True(held >= 3, "only " + held + " mines taken after 4,000 ticks");
+        }
     }
 }

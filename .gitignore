@@ -13,3 +13,7 @@ TestResults/
 *.DotSettings.user
 .vs/
 .idea/
+
+# Mac zip leftovers that came in with asset packs
+__MACOSX/
+.DS_Store

@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cgvgm1usk0sf5"
+path="res://.godot/imported/minimize_or_close_01.wav-5d6cee30a05f8a6a9fe2cdb80f887ffa.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/03 Navigation & Transitions/minimize_or_close_01.wav"
+dest_files=["res://.godot/imported/minimize_or_close_01.wav-5d6cee30a05f8a6a9fe2cdb80f887ffa.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

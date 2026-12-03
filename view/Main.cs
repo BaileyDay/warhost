@@ -29,6 +29,12 @@ namespace Warhost.View
         /// <summary>The recipe of the generated map being played, or null when the scenario came from a file.</summary>
         private MapGenOptions? _generated;
         private int _generatePlayers = 3;
+        private MapStyle _generateStyle = MapStyle.Open;
+        private string[] _generateFactions = { "human", "orc", "elf" };
+        private MainMenu _mainMenu = null!;
+        private CanvasLayer _hud = null!;
+        /// <summary>The battle behind the main menu: the computer plays every side, and nobody is in command.</summary>
+        private bool _backdrop;
         private string _scenarioDescription = "";
         private string[] _teamLabel = System.Array.Empty<string>();      // "Humans", "Orcs", ... per team
 
@@ -57,13 +63,20 @@ namespace Warhost.View
 
         // The town panel: gold, and the few things a town can be told to do.
         private PanelContainer _townPanel = null!;
-        private Label _townLabel = null!, _banner = null!;
+        private Label _factionLabel = null!, _goldLabel = null!, _incomeLabel = null!, _minesLabel = null!, _armyLabel = null!;
+        private Label _barracksLabel = null!, _queueLabel = null!;
+        private Control _resourceRow = null!;
+        private Control _bannerPanel = null!;
+        private Label _banner = null!, _bannerNote = null!;
         private Button _buildButton = null!, _trainButton = null!, _autoButton = null!, _rallyButton = null!, _homeButton = null!;
+        private bool _autoButtonStyledOn;
         private RegimentOverlay _regimentLayer = null!;
         private Label _overlay = null!;
+        private PanelContainer _helpPanel = null!;
         private Label _help = null!;
         private GameSettings _settings = null!;
         private SettingsMenu _menu = null!;
+        private UiAudio _uiAudio = null!;
 
         // Input state.
         private int _activeTeam;
@@ -102,48 +115,87 @@ namespace Warhost.View
             AddChild(_soldiers);
             AddChild(_rig);
 
+            _uiAudio = new UiAudio { Name = "UiAudio" };
+            AddChild(_uiAudio);
+
             CanvasLayer hud = new CanvasLayer { Name = "Hud" };
             AddChild(hud);
+            _hud = hud;
             _regimentLayer = new RegimentOverlay { Name = "Regiments", MouseFilter = Control.MouseFilterEnum.Ignore };
             hud.AddChild(_regimentLayer);
             _regimentLayer.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             _regimentLayer.Camera = _rig.Camera;
-            _overlay = MakeHudLabel(hud, new Vector2(8, 8));
-            _help = MakeHudLabel(hud, Vector2.Zero);
+
+            // Developer read-out: plain small print under the resource row, deliberately not stone.
+            _overlay = MakeHudLabel(hud, new Vector2(12, 44));
+
+            // Key help: small plain print on a quiet dark strip along the bottom.
+            _helpPanel = new PanelContainer { Name = "HelpStrip", MouseFilter = Control.MouseFilterEnum.Ignore };
+            _helpPanel.AddThemeStyleboxOverride("panel", StoneTheme.QuietStyle());
+            hud.AddChild(_helpPanel);
+            _helpPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
+            _helpPanel.GrowVertical = Control.GrowDirection.Begin;
+
+            _help = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
+            _help.AddThemeFontSizeOverride("font_size", 10);
+            _help.AddThemeColorOverride("font_color", new Color(0.90f, 0.87f, 0.80f, 0.92f));
+            _help.AddThemeConstantOverride("line_spacing", 2);
             _help.Text = "Left-drag: select   Right-click: move   Ctrl + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
-                + "WASD, arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8, F12: scenario   F9: save replay   F10: play replay   Esc: settings   F11: fullscreen\n"
-                + "Town:  B: build barracks   T: train 25   V: auto-train on/off        F: switch formation style (fluid / slots)        G: new generated map";
-            _help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
-            _help.GrowVertical = Control.GrowDirection.Begin;
+                + "WASD, arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8, F12: scenario   F9/F10: replay   F11: fullscreen\n"
+                + "Town:  B: build barracks   T: train 25   V: auto-train on/off        F: formation style (fluid / slots)        G: new generated map";
+            _helpPanel.AddChild(_help);
 
             // Not focusable, so Space and Enter keep meaning "pause", never "press this".
-            Button settingsButton = new Button { Text = "Settings (Esc)", FocusMode = Control.FocusModeEnum.None };
+            Button settingsButton = StoneTheme.IconButton("Icon_PictoIcon_Setting1.png");
+            settingsButton.TooltipText = "Settings (Esc)";
+            StoneTheme.Dress(settingsButton);
             hud.AddChild(settingsButton);
-            settingsButton.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 8);
+            settingsButton.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 10);
             settingsButton.GrowHorizontal = Control.GrowDirection.Begin;
             settingsButton.Pressed += ToggleMenu;
+            _uiAudio.WireButton(settingsButton);
 
             BuildTownPanel(hud);
 
             _menu = new SettingsMenu { Name = "SettingsMenu" };
             AddChild(_menu);
-            _menu.Build(_settings);
+            _menu.Build(_settings, _uiAudio);
             _menu.Changed += ApplySettings;
-            _menu.GenerateRequested += players =>
+            _menu.GenerateRequested += (players, style) =>
             {
                 _menu.Close();
+                _generateStyle = style;
+                LeaveMainMenu();
                 StartGenerated(players);
+            };
+            _menu.MainMenuRequested += () =>
+            {
+                _menu.Close();
+                ShowMainMenu();
+            };
+
+            _mainMenu = new MainMenu { Name = "MainMenu" };
+            AddChild(_mainMenu);
+            _mainMenu.Build(_uiAudio);
+            _mainMenu.SettingsRequested += ToggleMenu;
+            _mainMenu.StartRequested += recipe =>
+            {
+                _generateStyle = recipe.Style;
+                _generateFactions = recipe.Factions;
+                LeaveMainMenu();
+                StartGenerated(recipe.Players, recipe.Seed);
             };
             ApplySettings();
 
-            LoadScenario(0);
+            // The game opens on the main menu, with a battle running behind it.
+            ShowMainMenu();
         }
 
         /// <summary>Pushes the non-display settings into the view. Display ones apply themselves.</summary>
         private void ApplySettings()
         {
             _overlay.Visible = _settings.ShowDebugOverlay;
-            _help.Visible = _settings.ShowKeyHelp;
+            _helpPanel.Visible = _settings.ShowKeyHelp;
             _soldiers.ShowDeathMarks = _settings.ShowDeathMarks;
             _blood.Enabled = _settings.Blood;
             _gore.Enabled = _settings.Blood;
@@ -205,7 +257,8 @@ namespace Warhost.View
         private static Label MakeHudLabel(CanvasLayer hud, Vector2 position)
         {
             Label label = new Label { Position = position };
-            label.AddThemeFontSizeOverride("font_size", 13);
+            label.AddThemeFontSizeOverride("font_size", 11);
+            label.AddThemeColorOverride("font_color", new Color(1f, 1f, 1f, 0.9f));
             label.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.9f));
             label.AddThemeConstantOverride("shadow_offset_x", 1);
             label.AddThemeConstantOverride("shadow_offset_y", 1);
@@ -221,16 +274,42 @@ namespace Warhost.View
             return file.GetAsText();
         }
 
-        /// <summary>Starts a freshly generated map for this many players, with a seed nobody has seen before.</summary>
-        private void StartGenerated(int players)
+        /// <summary>
+        /// Opens the main menu over a battle of its own: a small forest map with the
+        /// computer playing every side, the HUD put away and the camera turning slowly.
+        /// </summary>
+        private void ShowMainMenu()
+        {
+            _backdrop = true;
+            _hud.Visible = false;
+            ulong seed = (((ulong)GD.Randi() << 16) ^ GD.Randi()) | 1UL;
+            LoadScenario(_scenarioIndex, null, new MapGenOptions { Players = 3, Seed = seed, Style = MapStyle.Forest });
+            _speed = 1;
+            _paused = false;
+            _mainMenu.Open();
+        }
+
+        private void LeaveMainMenu()
+        {
+            _backdrop = false;
+            _hud.Visible = true;
+            _mainMenu.Close();
+        }
+
+        /// <summary>
+        /// Starts a generated map for this many players: with the seed given, or with one
+        /// nobody has seen before.
+        /// </summary>
+        private void StartGenerated(int players, ulong? chosenSeed = null)
         {
             _generatePlayers = Mathf.Clamp(players, MapGenerator.MinPlayers, MapGenerator.MaxPlayers);
             // Picking the seed is the one random thing here, and it is the view's to pick:
             // from then on the seed is the whole recipe, and it is what a replay stores.
-            ulong seed = ((ulong)GD.Randi() << 16) ^ GD.Randi();
-            LoadScenario(_scenarioIndex, null, new MapGenOptions { Players = _generatePlayers, Seed = seed });
-            Notice("New map for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
-                + "). G makes another. The number of players is set in Settings.");
+            ulong seed = chosenSeed ?? (((ulong)GD.Randi() << 16) ^ GD.Randi());
+            LoadScenario(_scenarioIndex, null,
+                new MapGenOptions { Players = _generatePlayers, Seed = seed, Style = _generateStyle, Factions = _generateFactions });
+            Notice("New " + (_generateStyle == MapStyle.Forest ? "deep forest" : "map") + " for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
+                + "). G makes another. The kind of map and the number of players are set in Settings.");
         }
 
         /// <summary>Starts the current scenario again, generated or not.</summary>
@@ -266,7 +345,7 @@ namespace Warhost.View
             _sim = new Simulation(_config, scenario);
             // The computer plays every side marked for it except the person's. A replay
             // needs none: the computer's orders are already in the recording.
-            _ai = replay == null && scenario.Towns.Length > 0 ? new AiDirector(scenario, HumanTeam) : null;
+            _ai = replay == null && scenario.Towns.Length > 0 ? new AiDirector(scenario, _backdrop ? -1 : HumanTeam) : null;
             _recorder = new ReplayRecorder();
             _playing = replay;
             _checker = null;
@@ -319,6 +398,8 @@ namespace Warhost.View
             _gore.Build(mapWidth, mapHeight);
             _buildings.Build(_sim);
             _townPanel.Visible = _sim.TeamInfo(HumanTeam).HasTown;
+            _resourceRow.Visible = _townPanel.Visible;
+            _overlay.Position = new Vector2(12, _resourceRow.Visible ? 44 : 10);
             _regimentLayer.Sim = _sim;
             _regimentLayer.Selected = _selected;
             FrameCameraOnArmies();
@@ -369,6 +450,7 @@ namespace Warhost.View
                     _watch.Stop();
                     _tickMs[_tickSamples % _tickMs.Length] = _watch.Elapsed.TotalMilliseconds;
                     _tickSamples++;
+                    _soldiers.CollectBlood(_sim);
                     _soldiers.CollectDeaths(_sim);
                     _blood.Collect(_sim, _rig.Distance);
                     _gore.CollectDeaths(_sim, _rig.Distance);
@@ -391,7 +473,8 @@ namespace Warhost.View
                 if (_accumulator > tickSeconds) _accumulator = tickSeconds;
             }
 
-            if (!_menu.IsOpen) MoveCameraWithKeys((float)delta);
+            if (_mainMenu.IsOpen) _rig.Yaw += 0.035f * (float)delta;        // a slow look round while the menu is up
+            else if (!_menu.IsOpen) MoveCameraWithKeys((float)delta);
             _rig.Apply();
             // Shadows only need to reach as far as the camera can usefully see.
             _terrain.Sun.DirectionalShadowMaxDistance = Mathf.Clamp(_rig.Distance * 2.2f, 40f, 700f);
@@ -502,12 +585,22 @@ namespace Warhost.View
 
         public override void _UnhandledInput(InputEvent @event)
         {
-            // These two work whether or not the menu is open.
+            // These work whether or not the menu is open.
             if (@event is InputEventKey hotkey && hotkey.Pressed && !hotkey.Echo)
             {
+                if (hotkey.Keycode == Key.Print)
+                {
+                    // Saves exactly what is on screen, menu and all, at full size.
+                    string file = "user://screenshot_" + Time.GetDatetimeStringFromSystem().Replace(":", "-") + ".png";
+                    GetViewport().GetTexture().GetImage().SavePng(file);
+                    GD.Print("Screenshot saved: ", ProjectSettings.GlobalizePath(file));
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
                 if (hotkey.Keycode == Key.Escape)
                 {
-                    ToggleMenu();
+                    // On the main menu Esc only closes the settings, it never opens them over it.
+                    if (!_mainMenu.IsOpen || _menu.IsOpen) ToggleMenu();
                     GetViewport().SetInputAsHandled();
                     return;
                 }
@@ -518,7 +611,7 @@ namespace Warhost.View
                     return;
                 }
             }
-            if (_menu.IsOpen) return;
+            if (_menu.IsOpen || _mainMenu.IsOpen) return;
 
             if (@event is InputEventMouse mouse) _mouseScreen = mouse.Position;
 
@@ -660,56 +753,151 @@ namespace Warhost.View
 
         private void BuildTownPanel(CanvasLayer hud)
         {
+            // ---- top left: who you are and what you have ----
+            HBoxContainer resources = new HBoxContainer { Name = "Resources", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+            resources.AddThemeConstantOverride("separation", 5);
+            StoneTheme.Dress(resources);
+            hud.AddChild(resources);
+            resources.Position = new Vector2(10, 9);
+            _resourceRow = resources;
+
+            _factionLabel = new Label { VerticalAlignment = VerticalAlignment.Center, CustomMinimumSize = new Vector2(112, 0), ClipText = true };
+            _factionLabel.AddThemeFontSizeOverride("font_size", 15);
+            // The side's own colour over grass needs a firm dark edge to read.
+            _factionLabel.AddThemeColorOverride("font_outline_color", new Color(0.06f, 0.05f, 0.04f, 0.85f));
+            _factionLabel.AddThemeConstantOverride("outline_size", 4);
+            resources.AddChild(_factionLabel);
+            resources.AddChild(new Control { CustomMinimumSize = new Vector2(3, 0) });
+
+            // Every figure has a fixed width, wide enough for the largest it can show, so
+            // the row stands still while the numbers change.
+            _goldLabel = ResourceBar(resources, "ResourceBar_Icon_Coin.png", StoneTheme.TextGold, "Gold, and what comes in each second", 46);
+            _incomeLabel = ResourceNote(_goldLabel, StoneTheme.TextLight, 42);
+            _minesLabel = ResourceBar(resources, "Icon_ItemIcon_Pickax.png", StoneTheme.TextLight, "Mines held, of all the mines on the map", 48);
+            _armyLabel = ResourceBar(resources, "Icon_ItemIcon_Sword_A.png", StoneTheme.TextLight, "Soldiers alive", 40);
+            _barracksLabel = ResourceBar(resources, "Icon_PictoIcon_Tent.png", StoneTheme.TextLight, "Barracks (and those still being built), and soldiers waiting to be trained", 36);
+            _queueLabel = ResourceNote(_barracksLabel, StoneTheme.TextMuted, 66);
+
+            // ---- bottom right: what the town can do ----
             _townPanel = new PanelContainer { Name = "Town", Visible = false };
+            StoneTheme.Dress(_townPanel);
+            _townPanel.AddThemeStyleboxOverride("panel", StoneTheme.PanelStyle(13f));
             hud.AddChild(_townPanel);
-            _townPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 10);
+            _townPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 8);
             _townPanel.GrowHorizontal = Control.GrowDirection.Begin;
             _townPanel.GrowVertical = Control.GrowDirection.Begin;
-            // Sit above the key help, which runs along the bottom of the screen.
-            _townPanel.OffsetTop -= 76;
-            _townPanel.OffsetBottom -= 76;
 
-            MarginContainer margin = new MarginContainer();
-            foreach (string side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) margin.AddThemeConstantOverride(side, 10);
-            _townPanel.AddChild(margin);
             VBoxContainer column = new VBoxContainer();
-            column.AddThemeConstantOverride("separation", 6);
-            margin.AddChild(column);
+            column.AddThemeConstantOverride("separation", 4);
+            _townPanel.AddChild(column);
 
-            _townLabel = new Label();
-            _townLabel.AddThemeFontSizeOverride("font_size", 14);
-            column.AddChild(_townLabel);
+            Label heading = new Label { Text = "Town", HorizontalAlignment = HorizontalAlignment.Center };
+            heading.AddThemeFontSizeOverride("font_size", 12);
+            heading.AddThemeColorOverride("font_color", StoneTheme.TextGold);
+            column.AddChild(heading);
 
             HBoxContainer row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 6);
+            row.AddThemeConstantOverride("separation", 4);
             column.AddChild(row);
-            _buildButton = TownButton(row, OrderBuildBarracks);
-            _trainButton = TownButton(row, OrderTrain);
-            _autoButton = TownButton(row, OrderToggleAutoTrain);
+            _buildButton = TownButton(row, OrderBuildBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
+            _trainButton = TownButton(row, OrderTrain, StoneTheme.ButtonTint.Green, confirm: true);
+            _autoButton = TownButton(row, OrderToggleAutoTrain, StoneTheme.ButtonTint.Stone, confirm: false);
 
             HBoxContainer second = new HBoxContainer();
-            second.AddThemeConstantOverride("separation", 6);
+            second.AddThemeConstantOverride("separation", 4);
             column.AddChild(second);
-            _rallyButton = TownButton(second, OrderRallyToSelected);
-            _rallyButton.Text = "Send new soldiers to selected regiment";
-            _homeButton = TownButton(second, OrderRallyHome);
-            _homeButton.Text = "Form up at home";
+            _rallyButton = TownButton(second, OrderRallyToSelected, StoneTheme.ButtonTint.Stone, confirm: false);
+            _rallyButton.Text = "Send recruits to selection";
+            _rallyButton.TooltipText = "New soldiers march to the selected regiment";
+            _homeButton = TownButton(second, OrderRallyHome, StoneTheme.ButtonTint.Stone, confirm: false);
+            _homeButton.Text = "Muster at home";
+            _homeButton.TooltipText = "New soldiers form up in front of the town";
 
-            _banner = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-            _banner.AddThemeFontSizeOverride("font_size", 56);
-            _banner.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.9f));
-            _banner.AddThemeConstantOverride("shadow_offset_x", 3);
-            _banner.AddThemeConstantOverride("shadow_offset_y", 3);
-            hud.AddChild(_banner);
-            _banner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 120);
-            _banner.GrowHorizontal = Control.GrowDirection.Both;
+            // ---- top centre: how the match ended ----
+            VBoxContainer banner = new VBoxContainer { Name = "Banner", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+            banner.AddThemeConstantOverride("separation", 4);
+            StoneTheme.Dress(banner);
+            hud.AddChild(banner);
+            banner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 70);
+            banner.GrowHorizontal = Control.GrowDirection.Both;
+            _bannerPanel = banner;
+
+            // Never narrower than the ribbon's two ends, or they would be squeezed into each other.
+            PanelContainer ribbon = new PanelContainer
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+                CustomMinimumSize = new Vector2(200, 49),
+            };
+            ribbon.AddThemeStyleboxOverride("panel", StoneTheme.Slice("Title_Ribbon01_Brown.png", 163, 0, 354, 0, 62, 7, 62, 13, 0.36f));
+            banner.AddChild(ribbon);
+            _banner = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            _banner.AddThemeFontSizeOverride("font_size", 22);
+            _banner.AddThemeColorOverride("font_color", StoneTheme.TextGold);
+            ribbon.AddChild(_banner);
+
+            _bannerNote = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            _bannerNote.AddThemeFontSizeOverride("font_size", 14);
+            banner.AddChild(_bannerNote);
         }
 
-        private static Button TownButton(Container row, System.Action pressed)
+        /// <summary>One number on the resource row: a dark stone bar with an icon and a figure.</summary>
+        private static Label ResourceBar(Container parent, string iconFile, Color textColor, string tooltip, float width)
+        {
+            PanelContainer bar = new PanelContainer { CustomMinimumSize = new Vector2(0, 26), TooltipText = tooltip };
+            bar.AddThemeStyleboxOverride("panel", StoneTheme.ResourceBarStyle());
+            parent.AddChild(bar);
+
+            HBoxContainer box = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            box.AddThemeConstantOverride("separation", 4);
+            bar.AddChild(box);
+
+            Texture2D? icon = StoneTheme.Icon(iconFile, 15f);
+            if (icon != null)
+            {
+                box.AddChild(new TextureRect
+                {
+                    Texture = icon,
+                    StretchMode = TextureRect.StretchModeEnum.KeepCentered,
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                });
+            }
+
+            Label label = FixedFigure(textColor, width);
+            box.AddChild(label);
+            return label;
+        }
+
+        /// <summary>A second figure in the same bar as another (income beside gold, the queue beside barracks).</summary>
+        private static Label ResourceNote(Label beside, Color textColor, float width)
+        {
+            Label label = FixedFigure(textColor, width);
+            beside.GetParent().AddChild(label);
+            return label;
+        }
+
+        /// <summary>A label that keeps its width whatever it says, and cuts off anything longer.</summary>
+        private static Label FixedFigure(Color textColor, float width)
+        {
+            Label label = new Label
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                CustomMinimumSize = new Vector2(width, 0),
+                ClipText = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            label.AddThemeFontSizeOverride("font_size", 12);
+            label.AddThemeColorOverride("font_color", textColor);
+            return label;
+        }
+
+        private Button TownButton(Container row, System.Action pressed, StoneTheme.ButtonTint tint, bool confirm)
         {
             // Not focusable: Space must stay "pause", never "press the last button I clicked".
-            Button button = new Button { FocusMode = Control.FocusModeEnum.None };
+            Button button = new Button { FocusMode = Control.FocusModeEnum.None, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            if (tint != StoneTheme.ButtonTint.Stone) StoneTheme.ApplyButtonTint(button, tint);
             button.Pressed += pressed;
+            _uiAudio.WireButton(button, confirm);
             row.AddChild(button);
             return button;
         }
@@ -719,7 +907,7 @@ namespace Warhost.View
             TeamState home = _sim.TeamInfo(HumanTeam);
             if (!home.HasTown)
             {
-                _banner.Visible = false;
+                _bannerPanel.Visible = false;
                 return;
             }
 
@@ -741,17 +929,30 @@ namespace Warhost.View
             foreach (CapturePoint point in _sim.CapturePoints) if (point.Owner == team) mines++;
 
             int gold = _sim.Gold(team);
-            _townLabel.Text = _teamLabel[team] + "    Gold " + gold + "  (+" + _sim.IncomePerSecond(team) + " a second)    Mines "
-                + mines + " of " + _sim.CapturePoints.Length + "\nBarracks " + working + (barracks > working ? " (+" + (barracks - working) + " building)" : "")
-                + "    Soldiers " + _sim.AliveCount(team) + (queued > 0 ? "    " + queued + " waiting to train" : "");
+            _factionLabel.Text = _teamLabel[team];
+            Color teamCol = team < TeamColors.Body.Length ? TeamColors.Body[team].Lightened(0.35f) : StoneTheme.TextGold;
+            _factionLabel.AddThemeColorOverride("font_color", teamCol);
+
+            _goldLabel.Text = gold.ToString();
+            _incomeLabel.Text = "+" + _sim.IncomePerSecond(team) + "/s";
+            _minesLabel.Text = mines + " / " + _sim.CapturePoints.Length;
+            _armyLabel.Text = _sim.AliveCount(team).ToString();
+            _barracksLabel.Text = working + (barracks > working ? " (+" + (barracks - working) + ")" : "");
+            _queueLabel.Text = queued > 0 ? queued + " queued" : "";
 
             bool canAct = !_sim.IsDefeated(team) && _sim.Winner < 0 && _playing == null;
-            _buildButton.Text = "Build barracks  " + _config.BarracksCost + "  [B]";
+            _buildButton.Text = "Barracks  " + _config.BarracksCost + "  [B]";
             _buildButton.Disabled = !canAct || gold < _config.BarracksCost || _sim.FreePlots(team) == 0;
             _trainButton.Text = "Train " + TrainBatch + "  " + (TrainBatch * _config.SoldierCost) + "  [T]";
             _trainButton.Disabled = !canAct || working == 0 || gold < _config.SoldierCost;
-            _autoButton.Text = "Keep training: " + (auto ? "ON" : "off") + "  [V]";
+            _autoButton.Text = "Keep training: " + (auto ? "on" : "off") + "  [V]";
             _autoButton.Disabled = !canAct || barracks == 0;
+            if (auto != _autoButtonStyledOn)
+            {
+                _autoButtonStyledOn = auto;
+                StoneTheme.ApplyButtonTint(_autoButton, auto ? StoneTheme.ButtonTint.Green : StoneTheme.ButtonTint.Stone);
+            }
+
             bool anySelected = false;
             for (int r = 0; r < _sim.RegimentCount; r++) anySelected |= _selected[r];
             _rallyButton.Disabled = !canAct || barracks == 0 || !anySelected;
@@ -759,17 +960,22 @@ namespace Warhost.View
 
             if (_sim.Winner >= 0)
             {
-                _banner.Text = _sim.Winner == HumanTeam ? "VICTORY" : "DEFEAT\n" + _teamLabel[_sim.Winner] + " win";
-                _banner.Visible = true;
+                bool won = _sim.Winner == HumanTeam;
+                _banner.Text = won ? "Victory" : "Defeat";
+                _bannerNote.Text = won ? "" : _teamLabel[_sim.Winner] + " win";
+                _bannerNote.Visible = !won;
+                _bannerPanel.Visible = true;
             }
             else if (_sim.IsDefeated(HumanTeam))
             {
-                _banner.Text = "Your headquarters has fallen";
-                _banner.Visible = true;
+                _banner.Text = "Defeat";
+                _bannerNote.Text = "Your headquarters has fallen";
+                _bannerNote.Visible = true;
+                _bannerPanel.Visible = true;
             }
             else
             {
-                _banner.Visible = false;
+                _bannerPanel.Visible = false;
             }
         }
 

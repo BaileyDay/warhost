@@ -64,6 +64,11 @@ elf attack 18 to 20) and then left alone.
 | 7 | 1472 m | 36 |
 | 8 | 1600 m | 41 |
 
+Deep forest maps (`generated:PLAYERS:SEED:forest`) are a little smaller, because less is
+left beyond the ring: 896 m across for two players, 960 for three, 1088 for four, 1472
+for eight. Woods cover 82 to 89% of them. Roads are 18 m wide. Marching one of them takes
+1.0 x the route time for 150 men and 1.2 to 1.3 x for 500, who have to string out.
+
 Neighbouring towns are 330 to 400 m apart at every size. A 3,000-tick match between
 computer players runs headless in 1.4 s for two players and 6 s for eight.
 

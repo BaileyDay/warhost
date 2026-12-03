@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://dsk2ypeb1s2ck"
+path="res://.godot/imported/Changa-Medium_Underlay_SDF.fnt-2832703f23a2bd01a6fa3fb7c4494201.fontdata"
+
+[deps]
+
+source_file="res://assets/ui/stone/addons/layer_lab/gui_the_stone/fonts/Changa-Medium_Underlay_SDF.fnt"
+dest_files=["res://.godot/imported/Changa-Medium_Underlay_SDF.fnt-2832703f23a2bd01a6fa3fb7c4494201.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

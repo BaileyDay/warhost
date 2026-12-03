@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://lfqw2b0qegxg"
+path="res://.godot/imported/transition_digital_02b.wav-86369c2007cecad658a37b40e87c8206.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/03 Navigation & Transitions/transition_digital_02b.wav"
+dest_files=["res://.godot/imported/transition_digital_02b.wav-86369c2007cecad658a37b40e87c8206.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

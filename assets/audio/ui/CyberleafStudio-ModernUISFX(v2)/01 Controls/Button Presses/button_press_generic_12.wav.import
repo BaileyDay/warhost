@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://bxalx2o1tg5mu"
+path="res://.godot/imported/button_press_generic_12.wav-f856c8a6a4906ee144fe49b03ea74835.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/01 Controls/Button Presses/button_press_generic_12.wav"
+dest_files=["res://.godot/imported/button_press_generic_12.wav-f856c8a6a4906ee144fe49b03ea74835.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

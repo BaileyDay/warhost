@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://c7cw8e785jthp"
+path="res://.godot/imported/toggle_on_01.wav-9b950e94215b2e07463f6a3e8113180d.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/01 Controls/Other Controls/toggle_on_01.wav"
+dest_files=["res://.godot/imported/toggle_on_01.wav-9b950e94215b2e07463f6a3e8113180d.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

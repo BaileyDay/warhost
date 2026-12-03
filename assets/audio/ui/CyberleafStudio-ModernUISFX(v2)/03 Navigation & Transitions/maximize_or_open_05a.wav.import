@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://hyena4dnlyci"
+path="res://.godot/imported/maximize_or_open_05a.wav-5cab34bdd3a959b3edaabc7b463a1998.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/03 Navigation & Transitions/maximize_or_open_05a.wav"
+dest_files=["res://.godot/imported/maximize_or_open_05a.wav-5cab34bdd3a959b3edaabc7b463a1998.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

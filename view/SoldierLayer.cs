@@ -39,6 +39,27 @@ namespace Warhost.View
         private float[] _hitFlashTimer = System.Array.Empty<float>();
         private int _lastSeenTick = -1;
 
+        // How much blood each soldier is wearing, 0 to 1: red (humans' and elves') and the
+        // orcs' green kept apart. It builds up from blows landed, blows taken and standing
+        // in the spray of someone else's, never washes off, and goes with the body when
+        // the soldier falls. View only.
+        private float[] _bloodRed = System.Array.Empty<float>();
+        private float[] _bloodGreen = System.Array.Empty<float>();
+        private const int BloodLevels = 15;
+        // Tuned down after the first try turned a whole melee solid red within seconds: a
+        // soldier in a press is near several blows a second, so the spray has to be slight.
+        private const float BloodPerBlowLanded = 0.035f;
+        private const float BloodPerBlowTaken = 0.05f;
+        private const float BloodPerKill = 0.08f;
+        private const float BloodSprayed = 0.006f;          // on a bystander right in the spray of a blow
+        private const float BloodSprayedByKill = 0.025f;
+        private const float SprayReach = 1.8f;
+
+        // A throwaway grid of who stands where, rebuilt on ticks with blows, to find the bystanders.
+        private const int BucketCount = 16384;
+        private readonly int[] _bucketHead = new int[BucketCount];
+        private int[] _bucketNext = System.Array.Empty<int>();
+
         // Per-faction static settled corpses (Humans, Orcs, Elves).
         private const int FactionMeshCount = 3;
         private Mesh[] _unitMeshes = new Mesh[FactionMeshCount];
@@ -66,6 +87,8 @@ namespace Warhost.View
             public float Twist;             // roll about its own length, reached as it lands
             public float Limp;              // 0..1, how far the limbs have gone slack
             public int Pose;                // 0..255, picks this body's slack pose in the shader
+            public float BloodRed, BloodGreen;  // what he was wearing when he fell
+            public int Pattern;             // his splatter pattern, so it does not change as he dies
             public float Lift;              // a hair of extra height so piled bodies do not flicker
             public bool Thumped;
             public float Age;
@@ -102,6 +125,9 @@ namespace Warhost.View
             _atkVariant = System.Array.Empty<byte>();
             _atkCount = System.Array.Empty<uint>();
             _hitFlashTimer = System.Array.Empty<float>();
+            _bloodRed = System.Array.Empty<float>();
+            _bloodGreen = System.Array.Empty<float>();
+            _bucketNext = System.Array.Empty<int>();
             _lastSeenTick = -1;
             for (int i = 0; i < _falls.Length; i++) _falls[i].Active = false;
 
@@ -109,6 +135,7 @@ namespace Warhost.View
             _shader = GD.Load<Shader>("res://view/shaders/soldier.gdshader");
             _bodyMaterial = new ShaderMaterial { Shader = _shader };
             _bodyMaterial.SetShaderParameter("idle_style", 0);
+            _bodyMaterial.SetShaderParameter("blood_coded", true);
             _bodyMaterial.SetShaderParameter("ragdoll", true);      // the fallen go slack: see the shader
 
             _bounds = new Aabb(new Vector3(-10f, -2f, -10f), new Vector3(mapWidth + 20f, 12f, mapHeight + 20f));
@@ -153,6 +180,7 @@ namespace Warhost.View
             {
                 ShaderMaterial material = new ShaderMaterial { Shader = _shader };
                 material.SetShaderParameter("idle_style", u + 1);
+                material.SetShaderParameter("blood_coded", true);
 
                 _teamMeshes[u] = NewMesh(1024, _unitMeshes[u]);
                 _teamBuffers[u] = new float[1024 * FloatsPerInstance];
@@ -234,6 +262,97 @@ namespace Warhost.View
             System.Array.Resize(ref _atkVariant, cap);
             System.Array.Resize(ref _atkCount, cap);
             System.Array.Resize(ref _hitFlashTimer, cap);
+            System.Array.Resize(ref _bloodRed, cap);
+            System.Array.Resize(ref _bloodGreen, cap);
+            System.Array.Resize(ref _bucketNext, cap);
+        }
+
+        private static int BucketOf(int cellX, int cellY)
+        {
+            return ((cellX * 73856093) ^ (cellY * 19349663)) & (BucketCount - 1);
+        }
+
+        private void AddBlood(int soldier, bool green, float amount)
+        {
+            if (soldier < 0 || soldier >= _bloodRed.Length) return;
+            float[] store = green ? _bloodGreen : _bloodRed;
+            float now = store[soldier] + amount;
+            store[soldier] = now > 1f ? 1f : now;
+        }
+
+        /// <summary>
+        /// Call once per sim tick, right after it and before <see cref="CollectDeaths"/>:
+        /// this tick's blows put blood on whoever struck, whoever was struck, and anyone
+        /// standing where it sprayed.
+        /// </summary>
+        public void CollectBlood(Simulation sim)
+        {
+            int hits = sim.HitCount;
+            if (hits == 0) return;
+            EnsureAnimCapacity(sim.HighWater);
+
+            var alive = sim.Alive;
+            var posX = sim.PosX; var posY = sim.PosY;
+            const float Cell = 2f;
+
+            System.Array.Fill(_bucketHead, -1);
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (!alive[i]) continue;
+                int b = BucketOf((int)(posX[i] * FixView.RawToUnits / Cell), (int)(posY[i] * FixView.RawToUnits / Cell));
+                _bucketNext[i] = _bucketHead[b];
+                _bucketHead[b] = i;
+            }
+
+            var attackers = sim.HitAttacker; var victims = sim.HitVictim; var hitUnit = sim.HitUnit;
+            for (int h = 0; h < hits; h++)
+            {
+                int attacker = attackers[h], victim = victims[h];
+                bool green = ModelOf(sim, hitUnit[h]) == 1;         // it is the victim's blood: orcs bleed green
+                bool killed = victim >= 0 && victim < alive.Length && !alive[victim];
+
+                AddBlood(attacker, green, killed ? BloodPerBlowLanded + BloodPerKill : BloodPerBlowLanded);
+                AddBlood(victim, green, BloodPerBlowTaken);
+
+                // The spray carries on the way the blow was going, so the men behind the
+                // victim catch most of it and those to the sides a little.
+                float vx = sim.HitX[h] * FixView.RawToUnits, vz = sim.HitY[h] * FixView.RawToUnits;
+                Vector2 blow = new Vector2(sim.HitFromX[h], sim.HitFromY[h]);
+                blow = blow.LengthSquared() > 0f ? blow.Normalized() : Vector2.Right;
+                float most = killed ? BloodSprayedByKill : BloodSprayed;
+                int cellX = (int)(vx / Cell), cellY = (int)(vz / Cell);
+                for (int oy = -1; oy <= 1; oy++)
+                {
+                    for (int ox = -1; ox <= 1; ox++)
+                    {
+                        int wantX = cellX + ox, wantY = cellY + oy;
+                        for (int j = _bucketHead[BucketOf(wantX, wantY)]; j >= 0; j = _bucketNext[j])
+                        {
+                            if (j == attacker || j == victim) continue;
+                            float jx = posX[j] * FixView.RawToUnits, jz = posY[j] * FixView.RawToUnits;
+                            if ((int)(jx / Cell) != wantX || (int)(jz / Cell) != wantY) continue;     // another cell sharing the bucket
+                            float dx = jx - vx, dz = jz - vz;
+                            float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                            if (dist >= SprayReach) continue;
+                            float inPath = dx * blow.X + dz * blow.Y > 0f ? 1f : 0.35f;
+                            AddBlood(j, green, most * inPath * (1f - dist / SprayReach));
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A soldier's instance colour: its side's colour, with how bloody it is and a
+        /// number for its own splatter pattern folded into the whole part of each channel
+        /// (see "blood_coded" in the soldier shader).
+        /// </summary>
+        private static Color Coded(Color team, float red, float green, int pattern)
+        {
+            return new Color(
+                Mathf.Floor(red * BloodLevels + 0.5f) + 0.25f + 0.5f * Mathf.Clamp(team.R, 0f, 1f),
+                Mathf.Floor(green * BloodLevels + 0.5f) + 0.25f + 0.5f * Mathf.Clamp(team.G, 0f, 1f),
+                (pattern & 15) + 0.25f + 0.5f * Mathf.Clamp(team.B, 0f, 1f));
         }
 
         /// <summary>Call once per sim tick, right after it: that tick's dead start to fall.</summary>
@@ -242,9 +361,22 @@ namespace Warhost.View
             var dxSpan = sim.DeathFromX;
             var dySpan = sim.DeathFromY;
             var unitSpan = sim.DeathUnit;
+            var indexSpan = sim.DeathIndex;
+            EnsureAnimCapacity(sim.HighWater);
 
             for (int d = 0; d < sim.DeathCount; d++)
             {
+                // The blood goes down with the body, and the row starts clean for whoever gets it next.
+                int row = indexSpan[d];
+                float bloodRed = 0f, bloodGreen = 0f;
+                if (row >= 0 && row < _bloodRed.Length)
+                {
+                    bloodRed = _bloodRed[row];
+                    bloodGreen = _bloodGreen[row];
+                    _bloodRed[row] = 0f;
+                    _bloodGreen[row] = 0f;
+                }
+
                 float x = FixView.ToFloat(sim.DeathX[d]), z = FixView.ToFloat(sim.DeathY[d]);
                 int team = sim.DeathTeam[d];
                 int unit = ModelOf(sim, unitSpan[d]);
@@ -274,6 +406,9 @@ namespace Warhost.View
                     Twist = Rand(-0.45f, 0.45f),
                     Limp = 0f,
                     Pose = _rng.Next(256),
+                    BloodRed = bloodRed,
+                    BloodGreen = bloodGreen,
+                    Pattern = row,
                     Lift = Rand(0f, 0.05f),
                     Thumped = false,
                     Age = 0f,
@@ -395,7 +530,8 @@ namespace Warhost.View
                 int u = f.Unit;
                 int o = used[u]++ * FloatsPerInstance;
                 Transform3D at = FallTransform(ref f);
-                WriteTransformAndColor(_fallBuffers[u], o, at.Basis, at.Origin, TeamColors.Body[f.Team], FallCustom(ref f));
+                WriteTransformAndColor(_fallBuffers[u], o, at.Basis, at.Origin,
+                    Coded(TeamColors.Body[f.Team], f.BloodRed, f.BloodGreen, f.Pattern), FallCustom(ref f));
             }
 
             for (int u = 0; u < FactionMeshCount; u++)
@@ -413,7 +549,7 @@ namespace Warhost.View
 
             int idx = _bodyCounts[unit];
             Transform3D at = FallTransform(ref f);
-            Color tc = TeamColors.Body[f.Team];
+            Color tc = Coded(TeamColors.Body[f.Team], f.BloodRed, f.BloodGreen, f.Pattern);
             float packed = FallCustom(ref f);
 
             WriteTransformAndColor(_bodyBuffers[unit], idx * FloatsPerInstance, at.Basis, at.Origin, tc, packed);
@@ -549,7 +685,7 @@ namespace Warhost.View
                 buffer[o + 4] = 0f; buffer[o + 5] = 1f; buffer[o + 6] = 0f; buffer[o + 7] = 0f;
                 buffer[o + 8] = fz; buffer[o + 9] = 0f; buffer[o + 10] = fx; buffer[o + 11] = z;
 
-                Color c = TeamColors.Body[team[i]];
+                Color c = Coded(TeamColors.Body[team[i]], _bloodRed[i], _bloodGreen[i], i);
                 float health = 0.5f + 0.5f * curHp / units[unit[i]].MaxHp;
                 buffer[o + 12] = c.R;
                 buffer[o + 13] = c.G;

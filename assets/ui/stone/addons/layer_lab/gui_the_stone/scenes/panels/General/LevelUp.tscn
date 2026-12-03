@@ -1,0 +1,1201 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/layer_lab/gui_the_stone/runtime/responsive_panel.gd" id="1_xtaov"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Background.png" id="2_tumq5"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Button_Circle02.png" id="3_k28hj"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_PictoIcon_Close.png" id="4_227fr"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Title_Ribbon01_Green.png" id="5_3is2a"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Bold_Underlay_SDF.res" id="6_cabur"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Grow_White.png" id="7_v32t5"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Rotate_White.png" id="8_cdwop"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Particle_02.png" id="9_umsc0"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Particle_01.png" id="10_p4jdx"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Particle_04.png" id="11_n885b"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Particle_05.png" id="12_og4r2"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Effect_Particle_03.png" id="13_lt3d4"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Deco_Laurel_L.png" id="14_eiruy"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Text_Levelup.png" id="15_ekd0w"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_Deco_Laurel_R.png" id="16_n33r7"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_LevelupScene_Mark5.png" id="17_q7txn"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_LevelupScene_Mark6.png" id="18_bix58"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_LevelupScene_Mark2.png" id="19_xp8om"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_LevelupScene_Mark3.png" id="20_aossf"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_LevelupScene_Mark4.png" id="21_wlu4m"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Image_LevelupScene_Mark1.png" id="22_2hyjs"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Label_Oval_Brown.png" id="23_eowiu"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Bold_SDF.res" id="24_ndj6w"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ItemIcon_Hammer.png" id="25_d7aqv"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Medium_SDF.res" id="26_w2odl"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ItemIcon_Talaria.png" id="27_a3lwx"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ItemIcon_Sandglass.png" id="28_6gyx6"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_kjryk"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_3ko0h"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_jki0s"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_otsdg"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ns7go"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="LabelSettings" id="LabelSettings_whcut"]
+line_spacing = 0.0
+font = ExtResource("6_cabur")
+font_size = 44
+font_color = Color(0.99215686, 0.9490196, 0.7647059, 1)
+shadow_size = 8
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(3.0136986, 3.0136986)
+
+[sub_resource type="Shader" id="Shader_ph8dx"]
+code = "
+shader_type canvas_item;
+render_mode blend_mix;
+// Godot canvas_item 셰이더는 fragment() 진입 시점에 이미 COLOR = modulate * TEXTURE 다.
+// 따라서 `COLOR.a * edge`로 곱하기만 하면 부드러운 텍스처 알파가 그대로 남아 경계가
+// 0.5~1.0 구간으로만 잘린다(D19 실측: 선명도 비율 0.820 → 0.546, 육안 차이 거의 없음).
+// 텍스처 알파를 나눠 modulate 알파를 복원한 뒤 임계값을 적용해야 실제로 경계가 선다
+// (같은 실측에서 0.098, 원본 크기 렌더 0.592보다 선명).
+// 임계 폭은 화면 기울기(fwidth)로 잡아 확대 배율과 무관하게 1픽셀 경계를 만든다.
+uniform float sharpness : hint_range(0.3, 3.0) = 1.0;
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+	float base = COLOR.a / max(tex.a, 0.0001);
+	float w = max(fwidth(tex.a) * 0.5, 0.0001) / sharpness;
+	float edge = smoothstep(-w, w, tex.a - 0.5);
+	COLOR = vec4(COLOR.rgb, base * edge);
+}
+"
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_gr62j"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_p0yef"]
+line_spacing = 0.0
+font = ExtResource("6_cabur")
+font_size = 100
+font_color = Color(1, 0.9490196, 0.70980394, 1)
+shadow_size = 19
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(6.849315, 6.849315)
+
+[sub_resource type="LabelSettings" id="LabelSettings_h7ipe"]
+line_spacing = 0.0
+font = ExtResource("24_ndj6w")
+font_size = 26
+font_color = Color(0.39607844, 0.24705882, 0.12941177, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_30fp1"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_tbcdf"]
+line_spacing = 0.0
+font = ExtResource("26_w2odl")
+font_size = 30
+font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_gc40t"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_01fga"]
+line_spacing = 0.0
+font = ExtResource("26_w2odl")
+font_size = 30
+font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_wqero"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_81eam"]
+line_spacing = 0.0
+font = ExtResource("26_w2odl")
+font_size = 30
+font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+
+[node name="LevelUp" type="Control" unique_id=2106156426]
+custom_minimum_size = Vector2(1920, 1080)
+layout_mode = 3
+anchors_preset = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+script = ExtResource("1_xtaov")
+design_size = Vector2(1920, 1080)
+metadata/unity_prefab_path = "Assets/Layer Lab/GUI-TheStone/Prefabs/Prefabs_DemoScene/LevelUp.prefab"
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_design_width = 1920.0
+metadata/ui_convert_design_height = 1080.0
+metadata/ui_convert_orientation = "landscape"
+metadata/ui_convert_translucent_seam_merge_count = 0
+metadata/ui_convert_interaction_schema = 1
+
+[node name="DesignCanvas" type="Control" parent="." unique_id=2041036035]
+custom_minimum_size = Vector2(1920, 1080)
+anchors_preset = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+metadata/unity_source_root = "LevelUp"
+metadata/ui_convert_design_width = 1920.0
+metadata/ui_convert_design_height = 1080.0
+metadata/ui_convert_orientation = "landscape"
+metadata/ui_convert_interaction = {
+"key": "root",
+"kind": ""
+}
+
+[node name="Background" type="TextureRect" parent="DesignCanvas" unique_id=138024698]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+pivot_offset = Vector2(960, 540)
+mouse_filter = 2
+texture = ExtResource("2_tumq5")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 0, 1920, 1080)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Button_Close_Shadow" type="TextureRect" parent="DesignCanvas" unique_id=2030097726]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 1790.6992
+offset_top = 36.20117
+offset_right = 1894.6992
+offset_bottom = 146.20117
+pivot_offset = Vector2(52, 55)
+mouse_filter = 2
+texture = ExtResource("3_k28hj")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Button_Close"
+
+[node name="Button_Close" type="TextureRect" parent="DesignCanvas" unique_id=1493496372]
+layout_mode = 0
+offset_left = 1790.6992
+offset_top = 26.201172
+offset_right = 1894.6992
+offset_bottom = 136.20117
+pivot_offset = Vector2(52, 55)
+mouse_filter = 2
+texture = ExtResource("3_k28hj")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(1790.6992, 26.201172, 104, 110)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Button_Close" unique_id=2140910556]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_kjryk")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_3ko0h")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_jki0s")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_otsdg")
+theme_override_styles/focus = SubResource("StyleBoxFlat_ns7go")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Icon" type="TextureRect" parent="DesignCanvas/Button_Close" unique_id=216295342]
+layout_mode = 0
+offset_left = 32.80005
+offset_top = 33.400024
+offset_right = 73.80005
+offset_bottom = 74.400024
+pivot_offset = Vector2(20.5, 20.5)
+mouse_filter = 2
+texture = ExtResource("4_227fr")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(32.80005, 33.400024, 41, 41)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Title_Ribbon_Shadow" type="NinePatchRect" parent="DesignCanvas" unique_id=1123926895]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 648.015
+offset_top = 56.795128
+offset_right = 1271.9849
+offset_bottom = 193.80609
+pivot_offset = Vector2(311.98492, 68.50548)
+texture = ExtResource("5_3is2a")
+patch_margin_left = 167
+patch_margin_right = 357
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(167, 0, 357, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Title_Ribbon"
+
+[node name="Title_Ribbon" type="NinePatchRect" parent="DesignCanvas" unique_id=1230677504]
+layout_mode = 0
+offset_left = 648.015
+offset_top = 46.794327
+offset_right = 1271.9849
+offset_bottom = 183.80528
+pivot_offset = Vector2(311.98492, 68.50548)
+texture = ExtResource("5_3is2a")
+patch_margin_left = 167
+patch_margin_right = 357
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(648.015, 46.794327, 623.9699, 137.01096)
+metadata/ui_convert_patch_margins = Vector4(167, 0, 357, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text" type="Label" parent="DesignCanvas/Title_Ribbon" unique_id=512813601]
+layout_mode = 0
+offset_left = 98.81213
+offset_top = 10.163495
+offset_right = 525.15784
+offset_bottom = 90.93062
+pivot_offset = Vector2(213.17285, 25.001999)
+theme_override_colors/font_color = Color(0.99215686, 0.9490196, 0.7647059, 1)
+text = "Congratulations!"
+label_settings = SubResource("LabelSettings_whcut")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(98.81213, 25.90207, 426.34567, 50.003998)
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(333, 80.76712)
+
+[node name="LevelUp" type="Control" parent="DesignCanvas" unique_id=1342183691]
+anchors_preset = 0
+offset_left = 620.4
+offset_top = 222.12495
+offset_right = 1299.6001
+offset_bottom = 701.225
+pivot_offset = Vector2(339.60004, 239.55002)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(620.4, 222.12495, 679.2, 479.1)
+
+[node name="Shadow" type="TextureRect" parent="DesignCanvas/LevelUp" unique_id=227599469]
+self_modulate = Color(0.6901961, 0.4627451, 0.21176471, 0.72156864)
+layout_mode = 0
+offset_left = 120.099976
+offset_top = 26.075058
+offset_right = 559.1
+offset_bottom = 465.07507
+pivot_offset = Vector2(219.5, 219.5)
+mouse_filter = 2
+texture = ExtResource("7_v32t5")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(120.099976, 26.075058, 439, 439)
+metadata/ui_convert_image_color = Color(0.6901961, 0.4627451, 0.21176471, 0.72156864)
+
+[node name="Effect" type="Control" parent="DesignCanvas/LevelUp" unique_id=2005407793]
+anchors_preset = 0
+offset_left = 289.59998
+offset_top = 267.87512
+offset_right = 389.59998
+offset_bottom = 367.87512
+pivot_offset = Vector2(50, 50)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(289.59998, 267.87512, 100, 100)
+
+[node name="effect" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1104184833]
+self_modulate = Color(0.8784314, 0.5764706, 0.21960784, 0.78039217)
+layout_mode = 0
+offset_left = -621.0
+offset_top = -672.30005
+offset_right = 721.0
+offset_bottom = 669.69995
+pivot_offset = Vector2(671, 671)
+mouse_filter = 2
+texture = ExtResource("8_cdwop")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-621, -672.30005, 1342, 1342)
+metadata/ui_convert_image_color = Color(0.8784314, 0.5764706, 0.21960784, 0.78039217)
+
+[node name="particle" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1922580154]
+layout_mode = 0
+offset_left = -605.30005
+offset_top = 21.299988
+offset_right = -570.30005
+offset_bottom = 56.299988
+pivot_offset = Vector2(17.5, 17.5)
+mouse_filter = 2
+texture = ExtResource("9_umsc0")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-605.30005, 21.299988, 35, 35)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__1_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=441234769]
+layout_mode = 0
+offset_left = -219.29999
+offset_top = -154.6001
+offset_right = -183.29999
+offset_bottom = -118.6001
+pivot_offset = Vector2(18, 18)
+mouse_filter = 2
+texture = ExtResource("10_p4jdx")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-219.29999, -154.6001, 36, 36)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__2_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=480241033]
+layout_mode = 0
+offset_left = 521.67004
+offset_top = 121.72992
+offset_right = 570.67004
+offset_bottom = 170.72992
+pivot_offset = Vector2(24.5, 24.5)
+mouse_filter = 2
+texture = ExtResource("11_n885b")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(521.67004, 121.72992, 49, 49)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__3_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=79372297]
+layout_mode = 0
+offset_left = 612.2999
+offset_top = -136.00009
+offset_right = 667.2999
+offset_bottom = -81.00009
+pivot_offset = Vector2(27.5, 27.5)
+mouse_filter = 2
+texture = ExtResource("12_og4r2")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(612.2999, -136.00009, 55, 55)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__4_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=97048803]
+layout_mode = 0
+offset_left = -173.0
+offset_top = 75.19995
+offset_right = -118.0
+offset_bottom = 130.19995
+pivot_offset = Vector2(27.5, 27.5)
+mouse_filter = 2
+texture = ExtResource("12_og4r2")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/5",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-173, 75.19995, 55, 55)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__5_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1879354702]
+layout_mode = 0
+offset_left = -319.59998
+offset_top = -209.9401
+offset_right = -261.59998
+offset_bottom = -151.9401
+pivot_offset = Vector2(29, 29)
+mouse_filter = 2
+texture = ExtResource("13_lt3d4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/6",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-319.59998, -209.9401, 58, 58)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__6_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1588897359]
+layout_mode = 0
+offset_left = -113.19995
+offset_top = -313.2001
+offset_right = -77.19995
+offset_bottom = -277.2001
+pivot_offset = Vector2(18, 18)
+mouse_filter = 2
+texture = ExtResource("10_p4jdx")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/7",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-113.19995, -313.2001, 36, 36)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__7_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=258034287]
+layout_mode = 0
+offset_left = 499.90002
+offset_top = -164.9401
+offset_right = 535.9
+offset_bottom = -128.9401
+pivot_offset = Vector2(18, 18)
+mouse_filter = 2
+texture = ExtResource("10_p4jdx")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/8",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(499.90002, -164.9401, 36, 36)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__8_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1225726868]
+layout_mode = 0
+offset_left = 372.60986
+offset_top = 30.48993
+offset_right = 407.60986
+offset_bottom = 65.48993
+pivot_offset = Vector2(17.5, 17.5)
+mouse_filter = 2
+texture = ExtResource("9_umsc0")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/9",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(372.60986, 30.48993, 35, 35)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__9_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=142367887]
+layout_mode = 0
+offset_left = 263.0
+offset_top = 125.89996
+offset_right = 318.0
+offset_bottom = 180.89996
+pivot_offset = Vector2(27.5, 27.5)
+mouse_filter = 2
+texture = ExtResource("12_og4r2")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/10",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(263, 125.89996, 55, 55)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__10_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1505407132]
+layout_mode = 0
+offset_left = 373.69995
+offset_top = -206.70001
+offset_right = 431.69995
+offset_bottom = -148.70001
+pivot_offset = Vector2(29, 29)
+mouse_filter = 2
+texture = ExtResource("13_lt3d4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/11",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(373.69995, -206.70001, 58, 58)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__11_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=2057113207]
+layout_mode = 0
+offset_left = -434.9
+offset_top = 36.399963
+offset_right = -376.9
+offset_bottom = 94.39996
+pivot_offset = Vector2(29, 29)
+mouse_filter = 2
+texture = ExtResource("13_lt3d4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/12",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-434.9, 36.399963, 58, 58)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="particle__12_" type="TextureRect" parent="DesignCanvas/LevelUp/Effect" unique_id=1516606764]
+layout_mode = 0
+offset_left = -361.3
+offset_top = 174.3999
+offset_right = -303.3
+offset_bottom = 232.3999
+pivot_offset = Vector2(29, 29)
+mouse_filter = 2
+texture = ExtResource("13_lt3d4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/1/13",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-361.3, 174.3999, 58, 58)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Laurel_L_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp" unique_id=1164163923]
+self_modulate = Color(0, 0, 0, 0.3019608)
+layout_mode = 0
+offset_left = 18.499939
+offset_top = 5.970352
+offset_right = 136.49994
+offset_bottom = 105.849625
+pivot_offset = Vector2(59, 49.939636)
+mouse_filter = 2
+texture = ExtResource("14_eiruy")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Laurel_L"
+
+[node name="Laurel_L" type="TextureRect" parent="DesignCanvas/LevelUp" unique_id=1886707156]
+layout_mode = 0
+offset_left = 15.499939
+offset_top = -0.029647827
+offset_right = 133.49994
+offset_bottom = 99.849625
+pivot_offset = Vector2(59, 49.939636)
+mouse_filter = 2
+texture = ExtResource("14_eiruy")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(15.499939, -0.029647827, 118, 99.87927)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="ImageTitle_LevelUp" type="TextureRect" parent="DesignCanvas/LevelUp" unique_id=1484616257]
+layout_mode = 0
+offset_left = 168.69995
+offset_top = 28.449966
+offset_right = 524.69995
+offset_bottom = 95.44997
+pivot_offset = Vector2(178, 33.5)
+mouse_filter = 2
+texture = ExtResource("15_ekd0w")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(168.69995, 28.449966, 356, 67)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Laurel_R_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp" unique_id=2127117647]
+self_modulate = Color(0, 0, 0, 0.3019608)
+layout_mode = 0
+offset_left = 540.0
+offset_top = 5.970352
+offset_right = 658.0
+offset_bottom = 105.849625
+pivot_offset = Vector2(59, 49.939636)
+mouse_filter = 2
+texture = ExtResource("16_n33r7")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Laurel_R"
+
+[node name="Laurel_R" type="TextureRect" parent="DesignCanvas/LevelUp" unique_id=1351176930]
+layout_mode = 0
+offset_left = 537.0
+offset_top = -0.029647827
+offset_right = 655.0
+offset_bottom = 99.849625
+pivot_offset = Vector2(59, 49.939636)
+mouse_filter = 2
+texture = ExtResource("16_n33r7")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(537, -0.029647827, 118, 99.87927)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="WingsMark" type="Control" parent="DesignCanvas/LevelUp" unique_id=1783970620]
+anchors_preset = 0
+offset_left = 20.256104
+offset_top = 131.09468
+offset_right = 673.1438
+offset_bottom = 472.00537
+pivot_offset = Vector2(326.44385, 170.45535)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(20.256104, 131.09468, 652.8877, 340.9107)
+
+[node name="BackImages" type="Control" parent="DesignCanvas/LevelUp/WingsMark" unique_id=553113478]
+anchors_preset = 0
+offset_left = -4.5060425
+offset_top = 35.560333
+offset_right = 657.39374
+offset_bottom = 340.9104
+pivot_offset = Vector2(330.9499, 152.67503)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-4.5060425, 35.560333, 661.8998, 305.35007)
+
+[node name="DecoL_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=400637718]
+self_modulate = Color(0, 0, 0, 0.2627451)
+layout_mode = 0
+offset_left = 185.24994
+offset_top = 125.900085
+offset_right = 248.24994
+offset_bottom = 190.90009
+pivot_offset = Vector2(31.5, 32.5)
+mouse_filter = 2
+texture = ExtResource("17_q7txn")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "DecoL"
+
+[node name="DecoL" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=2123317216]
+layout_mode = 0
+offset_left = 174.24994
+offset_top = 113.900085
+offset_right = 237.24994
+offset_bottom = 178.90009
+pivot_offset = Vector2(31.5, 32.5)
+mouse_filter = 2
+texture = ExtResource("17_q7txn")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(174.24994, 113.900085, 63, 65)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="DecoR_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=2042534525]
+self_modulate = Color(0, 0, 0, 0.2627451)
+layout_mode = 0
+offset_left = 423.9499
+offset_top = 125.900085
+offset_right = 486.9499
+offset_bottom = 190.90009
+pivot_offset = Vector2(31.5, 32.5)
+mouse_filter = 2
+texture = ExtResource("18_bix58")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "DecoR"
+
+[node name="DecoR" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=1829690530]
+layout_mode = 0
+offset_left = 412.9499
+offset_top = 113.900085
+offset_right = 475.9499
+offset_bottom = 178.90009
+pivot_offset = Vector2(31.5, 32.5)
+mouse_filter = 2
+texture = ExtResource("18_bix58")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/0/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(412.9499, 113.900085, 63, 65)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="WingL_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=349369199]
+self_modulate = Color(0, 0, 0, 0.2627451)
+layout_mode = 0
+offset_left = 14.349915
+offset_top = 19.500061
+offset_right = 226.34991
+offset_bottom = 173.50006
+pivot_offset = Vector2(106, 77)
+mouse_filter = 2
+texture = ExtResource("19_xp8om")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "WingL"
+
+[node name="WingL" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=1896214398]
+layout_mode = 0
+offset_left = 3.3499146
+offset_top = 7.500061
+offset_right = 215.34991
+offset_bottom = 161.50006
+pivot_offset = Vector2(106, 77)
+mouse_filter = 2
+texture = ExtResource("19_xp8om")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/0/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(3.3499146, 7.500061, 212, 154)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="WingR_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=351371586]
+self_modulate = Color(0, 0, 0, 0.2627451)
+layout_mode = 0
+offset_left = 443.74994
+offset_top = 19.500061
+offset_right = 656.74994
+offset_bottom = 173.50006
+pivot_offset = Vector2(106.5, 77)
+mouse_filter = 2
+texture = ExtResource("20_aossf")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "WingR"
+
+[node name="WingR" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=775797780]
+layout_mode = 0
+offset_left = 432.74994
+offset_top = 7.500061
+offset_right = 645.74994
+offset_bottom = 161.50006
+pivot_offset = Vector2(106.5, 77)
+mouse_filter = 2
+texture = ExtResource("20_aossf")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/0/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(432.74994, 7.500061, 213, 154)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Flag_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=1422934437]
+self_modulate = Color(0, 0, 0, 0.2627451)
+layout_mode = 0
+offset_left = 236.1499
+offset_top = 175.77502
+offset_right = 433.1499
+offset_bottom = 309.77502
+pivot_offset = Vector2(98.5, 67)
+mouse_filter = 2
+texture = ExtResource("21_wlu4m")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Flag"
+
+[node name="Flag" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark/BackImages" unique_id=127213365]
+layout_mode = 0
+offset_left = 225.1499
+offset_top = 163.77502
+offset_right = 422.1499
+offset_bottom = 297.77502
+pivot_offset = Vector2(98.5, 67)
+mouse_filter = 2
+texture = ExtResource("21_wlu4m")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/0/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(225.1499, 163.77502, 197, 134)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Level_Shadow" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark" unique_id=1211896923]
+self_modulate = Color(0, 0, 0, 0.2627451)
+layout_mode = 0
+offset_left = 199.54388
+offset_top = 7.955353
+offset_right = 461.54388
+offset_bottom = 269.95535
+pivot_offset = Vector2(131, 131)
+mouse_filter = 2
+texture = ExtResource("22_2hyjs")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Level"
+
+[node name="Level" type="TextureRect" parent="DesignCanvas/LevelUp/WingsMark" unique_id=1387129073]
+layout_mode = 0
+offset_left = 188.54388
+offset_top = -4.044647
+offset_right = 450.54388
+offset_bottom = 257.95535
+pivot_offset = Vector2(131, 131)
+mouse_filter = 2
+texture = ExtResource("22_2hyjs")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(188.54388, -4.044647, 262, 262)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_level_Value" type="Label" parent="DesignCanvas/LevelUp/WingsMark/Level" unique_id=525935171]
+material = SubResource("ShaderMaterial_gr62j")
+layout_mode = 0
+offset_left = 55.413025
+offset_top = 40.132294
+offset_right = 210.58704
+offset_bottom = 223.69394
+pivot_offset = Vector2(77.587006, 54.387238)
+theme_override_colors/font_color = Color(1, 0.9490196, 0.70980394, 1)
+text = "3"
+label_settings = SubResource("LabelSettings_p0yef")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/3/5/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(55.413025, 78.33273, 155.17401, 108.774475)
+metadata/ui_convert_bmfont_sharpen = 1.36986301369863
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(55, 183.56165)
+
+[node name="Label_Shadow" type="NinePatchRect" parent="DesignCanvas" unique_id=1296908469]
+self_modulate = Color(0, 0, 0, 0.2)
+layout_mode = 0
+offset_left = 869.20996
+offset_top = 770.18005
+offset_right = 1050.7899
+offset_bottom = 813.18005
+pivot_offset = Vector2(90.78998, 21.5)
+texture = ExtResource("23_eowiu")
+patch_margin_left = 49
+patch_margin_right = 27
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(49, 0, 27, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Label"
+
+[node name="Label" type="NinePatchRect" parent="DesignCanvas" unique_id=1119268546]
+layout_mode = 0
+offset_left = 869.20996
+offset_top = 763.18005
+offset_right = 1050.7899
+offset_bottom = 806.18005
+pivot_offset = Vector2(90.78998, 21.5)
+texture = ExtResource("23_eowiu")
+patch_margin_left = 49
+patch_margin_right = 27
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 30.0,
+"paddingRight": 30.0,
+"paddingTop": 0.0,
+"spacing": 0.0
+}
+metadata/ui_convert_interaction = {
+"key": "root/4",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(869.20996, 763.18005, 181.58, 43)
+metadata/ui_convert_patch_margins = Vector4(49, 0, 27, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Unlock" type="Label" parent="DesignCanvas/Label" unique_id=529801761]
+layout_mode = 0
+offset_left = 29.79
+offset_top = -2.572794
+offset_right = 151.79001
+offset_bottom = 45.153236
+pivot_offset = Vector2(60.79, 19.468872)
+theme_override_colors/font_color = Color(0.39607844, 0.24705882, 0.12941177, 1)
+text = "UNLOCKED"
+label_settings = SubResource("LabelSettings_h7ipe")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/4/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(30, 2.031128, 121.58, 38.937744)
+metadata/unity_font_asset = "Changa-Bold SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(122, 47.72603)
+
+[node name="Group_Items_Unlock" type="Control" parent="DesignCanvas" unique_id=543289716]
+anchors_preset = 0
+offset_left = 632.2578
+offset_top = 821.88525
+offset_right = 1271.9601
+offset_bottom = 1030.5151
+pivot_offset = Vector2(319.85114, 104.31494)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 0.0,
+"paddingRight": 0.0,
+"paddingTop": 0.0,
+"spacing": 70.0
+}
+metadata/ui_convert_interaction = {
+"key": "root/5",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(632.2578, 821.88525, 639.7023, 208.62994)
+
+[node name="Item_Shadow" type="TextureRect" parent="DesignCanvas/Group_Items_Unlock" unique_id=502517726]
+self_modulate = Color(0, 0, 0, 0.25882354)
+layout_mode = 0
+offset_left = 32.450317
+offset_top = 50.31494
+offset_right = 167.45032
+offset_bottom = 182.31494
+pivot_offset = Vector2(67.5, 66)
+mouse_filter = 2
+texture = ExtResource("25_d7aqv")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Item"
+
+[node name="Item" type="TextureRect" parent="DesignCanvas/Group_Items_Unlock" unique_id=1786848967]
+layout_mode = 0
+offset_left = 20.450317
+offset_top = 38.31494
+offset_right = 155.45032
+offset_bottom = 170.31494
+pivot_offset = Vector2(67.5, 66)
+mouse_filter = 2
+texture = ExtResource("25_d7aqv")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/5/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(20.450317, 38.31494, 135, 132)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Hammer" type="Label" parent="DesignCanvas/Group_Items_Unlock/Item" unique_id=2003650938]
+material = SubResource("ShaderMaterial_30fp1")
+layout_mode = 0
+offset_left = -32.5
+offset_top = 148.58829
+offset_right = 167.5
+offset_bottom = 203.3709
+pivot_offset = Vector2(100, 25)
+theme_override_colors/font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+text = "Hammer"
+label_settings = SubResource("LabelSettings_tbcdf")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/5/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-32.5, 150.90002, 200, 50)
+metadata/ui_convert_bmfont_sharpen = 1.3043478260869563
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(117, 54.782608)
+
+[node name="@TextureRect@87" type="TextureRect" parent="DesignCanvas/Group_Items_Unlock" unique_id=990953638]
+self_modulate = Color(0, 0, 0, 0.25882354)
+layout_mode = 0
+offset_left = 278.35107
+offset_top = 41.81494
+offset_right = 401.35107
+offset_bottom = 190.81494
+pivot_offset = Vector2(61.5, 74.5)
+mouse_filter = 2
+texture = ExtResource("27_a3lwx")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Item"
+
+[node name="@TextureRect@86" type="TextureRect" parent="DesignCanvas/Group_Items_Unlock" unique_id=1834140768]
+layout_mode = 0
+offset_left = 266.35107
+offset_top = 29.814941
+offset_right = 389.35107
+offset_bottom = 178.81494
+pivot_offset = Vector2(61.5, 74.5)
+mouse_filter = 2
+texture = ExtResource("27_a3lwx")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/5/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(266.35107, 29.814941, 123, 149)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Talaria" type="Label" parent="DesignCanvas/Group_Items_Unlock/@TextureRect@86" unique_id=971184713]
+material = SubResource("ShaderMaterial_gc40t")
+layout_mode = 0
+offset_left = -38.5
+offset_top = 157.08829
+offset_right = 161.5
+offset_bottom = 211.8709
+pivot_offset = Vector2(100, 25)
+theme_override_colors/font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+text = "Talaria"
+label_settings = SubResource("LabelSettings_01fga")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/5/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-38.5, 159.40002, 200, 50)
+metadata/ui_convert_bmfont_sharpen = 1.3043478260869563
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(93, 54.782608)
+
+[node name="@TextureRect@89" type="TextureRect" parent="DesignCanvas/Group_Items_Unlock" unique_id=1826173732]
+self_modulate = Color(0, 0, 0, 0.25882354)
+layout_mode = 0
+offset_left = 512.25183
+offset_top = 51.31494
+offset_right = 631.25183
+offset_bottom = 181.31494
+pivot_offset = Vector2(59.5, 65)
+mouse_filter = 2
+texture = ExtResource("28_6gyx6")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Item"
+
+[node name="@TextureRect@88" type="TextureRect" parent="DesignCanvas/Group_Items_Unlock" unique_id=1140023833]
+layout_mode = 0
+offset_left = 500.25183
+offset_top = 39.31494
+offset_right = 619.25183
+offset_bottom = 169.31494
+pivot_offset = Vector2(59.5, 65)
+mouse_filter = 2
+texture = ExtResource("28_6gyx6")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/5/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(500.25183, 39.31494, 119, 130)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Sandglass" type="Label" parent="DesignCanvas/Group_Items_Unlock/@TextureRect@88" unique_id=1542004662]
+material = SubResource("ShaderMaterial_wqero")
+layout_mode = 0
+offset_left = -40.5
+offset_top = 147.58829
+offset_right = 159.5
+offset_bottom = 202.3709
+pivot_offset = Vector2(100, 25)
+theme_override_colors/font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+text = "Sandglass"
+label_settings = SubResource("LabelSettings_81eam")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/5/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-40.5, 149.90002, 200, 50)
+metadata/ui_convert_bmfont_sharpen = 1.3043478260869563
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(136, 54.782608)

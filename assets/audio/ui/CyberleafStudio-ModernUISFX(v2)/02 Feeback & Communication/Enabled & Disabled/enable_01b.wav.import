@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://gfarsyt4g0e4"
+path="res://.godot/imported/enable_01b.wav-d90c47a5bef829c4f4df8bb8b63733f5.sample"
+
+[deps]
+
+source_file="res://assets/audio/ui/CyberleafStudio-ModernUISFX(v2)/02 Feeback & Communication/Enabled & Disabled/enable_01b.wav"
+dest_files=["res://.godot/imported/enable_01b.wav-d90c47a5bef829c4f4df8bb8b63733f5.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

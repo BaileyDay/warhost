@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://dqwdhbh3qw6oe"
+path="res://.godot/imported/Changa-Bold_SDF.fnt-23cfd5428441848d4d2498d73271aae8.fontdata"
+
+[deps]
+
+source_file="res://assets/ui/stone/addons/layer_lab/gui_the_stone/fonts/Changa-Bold_SDF.fnt"
+dest_files=["res://.godot/imported/Changa-Bold_SDF.fnt-23cfd5428441848d4d2498d73271aae8.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

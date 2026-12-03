@@ -1,0 +1,1738 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/layer_lab/gui_the_stone/runtime/responsive_panel.gd" id="1_6b0k0"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Popup_Bg.png" id="2_5egik"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Button_Circle02.png" id="3_hwc5s"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_PictoIcon_Close.png" id="4_ldkgb"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Button_Tab_Demo_n.png" id="5_mrtj8"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Medium_SDF.res" id="6_1x4ai"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Button_Tab_Demo_f.png" id="7_xvm3j"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/PanelFrame01_Demo.png" id="8_1g4br"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ShopIcon_Soulgem_01.png" id="9_k7fli"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Button01_Bluegreen.png" id="10_8k6lq"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ImageIcon_Gem.png" id="11_nqtw4"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Bold_Underlay_SDF.res" id="12_fib4l"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ShopIcon_Soulgem_02.png" id="13_vhd6g"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Label_Flag_Red.png" id="14_h43oq"]
+[ext_resource type="FontFile" path="res://addons/layer_lab/gui_the_stone/fonts/Changa-Bold_SDF.res" id="15_w5nw1"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ShopIcon_Soulgem_03.png" id="16_a87pt"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Label_Flag_Purple.png" id="17_k3rm3"]
+[ext_resource type="Texture2D" path="res://addons/layer_lab/gui_the_stone/textures/Icon_ShopIcon_Soulgem_04.png" id="18_pmval"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_b486g"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_e06t3"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_t5dry"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_7rtua"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_7ad7h"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_l1a28"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_qgga7"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_o1q25"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_v3k0q"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_30il6"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="Shader" id="Shader_ph8dx"]
+code = "
+shader_type canvas_item;
+render_mode blend_mix;
+// Godot canvas_item 셰이더는 fragment() 진입 시점에 이미 COLOR = modulate * TEXTURE 다.
+// 따라서 `COLOR.a * edge`로 곱하기만 하면 부드러운 텍스처 알파가 그대로 남아 경계가
+// 0.5~1.0 구간으로만 잘린다(D19 실측: 선명도 비율 0.820 → 0.546, 육안 차이 거의 없음).
+// 텍스처 알파를 나눠 modulate 알파를 복원한 뒤 임계값을 적용해야 실제로 경계가 선다
+// (같은 실측에서 0.098, 원본 크기 렌더 0.592보다 선명).
+// 임계 폭은 화면 기울기(fwidth)로 잡아 확대 배율과 무관하게 1픽셀 경계를 만든다.
+uniform float sharpness : hint_range(0.3, 3.0) = 1.0;
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+	float base = COLOR.a / max(tex.a, 0.0001);
+	float w = max(fwidth(tex.a) * 0.5, 0.0001) / sharpness;
+	float edge = smoothstep(-w, w, tex.a - 0.5);
+	COLOR = vec4(COLOR.rgb, base * edge);
+}
+"
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_pxy0a"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_3kare"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_lue4n"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_pamte"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_pnp8i"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_fstid"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_o7j2e"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_opikb"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_5pic1"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_sxw2f"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_7vt8y"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_fur2a"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_kit01"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vs5li"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_u2u7u"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_fq3ge"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(0.8862745, 0.78039217, 0.6, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_egcox"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_xckxw"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(1, 0.21568628, 0.21568628, 1)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_6b321"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_nyjcd"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_7h0ln"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_s4vaa"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1nj42"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="LabelSettings" id="LabelSettings_mfwna"]
+line_spacing = 0.0
+font = ExtResource("12_fib4l")
+font_size = 36
+font_color = Color(0.8745098, 1, 1, 1)
+shadow_size = 7
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(2.4657533, 2.4657533)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_np2xr"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_mn4ma"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(1, 0.21568628, 0.21568628, 1)
+
+[sub_resource type="LabelSettings" id="LabelSettings_l0bb5"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 28
+font_color = Color(0.8901961, 0.43137255, 0.015686275, 1)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_ppx2l"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_r435k"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_lv77u"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_6e1jd"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gc5ch"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="LabelSettings" id="LabelSettings_bpd2y"]
+line_spacing = 0.0
+font = ExtResource("12_fib4l")
+font_size = 36
+font_color = Color(0.8745098, 1, 1, 1)
+shadow_size = 7
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(2.4657533, 2.4657533)
+
+[sub_resource type="LabelSettings" id="LabelSettings_v4mmf"]
+line_spacing = 0.0
+font = ExtResource("15_w5nw1")
+font_size = 32
+font_color = Color(0.5294118, 0.09411765, 0.101960786, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_lx5st"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_7888p"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(1, 0.21568628, 0.21568628, 1)
+
+[sub_resource type="LabelSettings" id="LabelSettings_vcu4m"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 28
+font_color = Color(0.8901961, 0.43137255, 0.015686275, 1)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_ayeo2"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_mhhcw"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_mebcl"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_dhwj3"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_72y4s"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="LabelSettings" id="LabelSettings_dg2bt"]
+line_spacing = 0.0
+font = ExtResource("12_fib4l")
+font_size = 36
+font_color = Color(0.8745098, 1, 1, 1)
+shadow_size = 7
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(2.4657533, 2.4657533)
+
+[sub_resource type="LabelSettings" id="LabelSettings_qebno"]
+line_spacing = 0.0
+font = ExtResource("15_w5nw1")
+font_size = 32
+font_color = Color(0.2901961, 0.039215688, 0.62352943, 1)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_g66k3"]
+shader = SubResource("Shader_ph8dx")
+shader_parameter/sharpness = 1.0
+
+[sub_resource type="LabelSettings" id="LabelSettings_ryro8"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 36
+font_color = Color(1, 0.21568628, 0.21568628, 1)
+
+[sub_resource type="LabelSettings" id="LabelSettings_qlr2m"]
+line_spacing = 0.0
+font = ExtResource("6_1x4ai")
+font_size = 28
+font_color = Color(0.8901961, 0.43137255, 0.015686275, 1)
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_j5806"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_eghkw"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_b4ebv"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_tvdr0"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xfidp"]
+bg_color = Color(1, 1, 1, 0)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.7, 1, 0.9)
+
+[sub_resource type="LabelSettings" id="LabelSettings_8kwgj"]
+line_spacing = 0.0
+font = ExtResource("12_fib4l")
+font_size = 36
+font_color = Color(0.8745098, 1, 1, 1)
+shadow_size = 7
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_offset = Vector2(2.4657533, 2.4657533)
+
+[node name="ShopSoulGem" type="Control" unique_id=1681126950]
+custom_minimum_size = Vector2(1920, 1080)
+layout_mode = 3
+anchors_preset = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+script = ExtResource("1_6b0k0")
+design_size = Vector2(1920, 1080)
+metadata/unity_prefab_path = "Assets/Layer Lab/GUI-TheStone/Prefabs/Prefabs_DemoScene/ShopSoulGem.prefab"
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_design_width = 1920.0
+metadata/ui_convert_design_height = 1080.0
+metadata/ui_convert_orientation = "landscape"
+metadata/ui_convert_translucent_seam_merge_count = 0
+metadata/ui_convert_interaction_schema = 1
+
+[node name="DesignCanvas" type="Control" parent="." unique_id=704400980]
+custom_minimum_size = Vector2(1920, 1080)
+anchors_preset = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+metadata/unity_source_root = "ShopSoulGem"
+metadata/ui_convert_design_width = 1920.0
+metadata/ui_convert_design_height = 1080.0
+metadata/ui_convert_orientation = "landscape"
+metadata/ui_convert_interaction = {
+"key": "root",
+"kind": ""
+}
+
+[node name="ScreenDim" type="ColorRect" parent="DesignCanvas" unique_id=1964164071]
+layout_mode = 0
+offset_right = 1920.0
+offset_bottom = 1080.0
+pivot_offset = Vector2(960, 540)
+mouse_filter = 2
+color = Color(0.14117648, 0.1254902, 0.101960786, 0.8235294)
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 0, 1920, 1080)
+metadata/ui_convert_image_color = Color(0.14117648, 0.1254902, 0.101960786, 0.8235294)
+
+[node name="Popup_Shadow" type="NinePatchRect" parent="DesignCanvas" unique_id=1840377405]
+self_modulate = Color(0, 0, 0, 0.2)
+layout_mode = 0
+offset_left = 106.950134
+offset_top = 107.850006
+offset_right = 1813.0498
+offset_bottom = 1044.79
+pivot_offset = Vector2(853.0498, 468.47003)
+texture = ExtResource("2_5egik")
+patch_margin_left = 169
+patch_margin_top = 151
+patch_margin_right = 164
+patch_margin_bottom = 153
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(169, 151, 164, 153)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Popup"
+
+[node name="Popup" type="NinePatchRect" parent="DesignCanvas" unique_id=773128535]
+layout_mode = 0
+offset_left = 106.950134
+offset_top = 87.850006
+offset_right = 1813.0498
+offset_bottom = 1024.79
+pivot_offset = Vector2(853.0498, 468.47003)
+texture = ExtResource("2_5egik")
+patch_margin_left = 169
+patch_margin_top = 151
+patch_margin_right = 164
+patch_margin_bottom = 153
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(106.950134, 87.850006, 1706.0997, 936.94)
+metadata/ui_convert_patch_margins = Vector4(169, 151, 164, 153)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Button_Close_Shadow" type="TextureRect" parent="DesignCanvas/Popup" unique_id=1109367216]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 1614.7998
+offset_top = -2.498993
+offset_right = 1718.7998
+offset_bottom = 107.50101
+pivot_offset = Vector2(52, 55)
+mouse_filter = 2
+texture = ExtResource("3_hwc5s")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Button_Close"
+
+[node name="Button_Close" type="TextureRect" parent="DesignCanvas/Popup" unique_id=1107121271]
+layout_mode = 0
+offset_left = 1614.7998
+offset_top = -12.498993
+offset_right = 1718.7998
+offset_bottom = 97.50101
+pivot_offset = Vector2(52, 55)
+mouse_filter = 2
+texture = ExtResource("3_hwc5s")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/0",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/0",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(1614.7998, -12.498993, 104, 110)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/Button_Close" unique_id=1009894731]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_b486g")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_e06t3")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_t5dry")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_7rtua")
+theme_override_styles/focus = SubResource("StyleBoxFlat_7ad7h")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Icon" type="TextureRect" parent="DesignCanvas/Popup/Button_Close" unique_id=91750181]
+layout_mode = 0
+offset_left = 32.799927
+offset_top = 33.399963
+offset_right = 73.79993
+offset_bottom = 74.39996
+pivot_offset = Vector2(20.5, 20.5)
+mouse_filter = 2
+texture = ExtResource("4_ldkgb")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(32.799927, 33.399963, 41, 41)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="TapButton" type="Control" parent="DesignCanvas/Popup" unique_id=1525702193]
+anchors_preset = 0
+offset_left = 358.04987
+offset_top = -15.829926
+offset_right = 1348.0498
+offset_bottom = 102.170074
+pivot_offset = Vector2(494.99997, 59)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 0.0,
+"paddingRight": 0.0,
+"paddingTop": 0.0,
+"spacing": 0.0
+}
+metadata/ui_convert_interaction = {
+"key": "root/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(358.04987, -15.829926, 990, 118)
+
+[node name="ShopTab_n_Shadow" type="NinePatchRect" parent="DesignCanvas/Popup/TapButton" unique_id=2025872035]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_top = 9.9999695
+offset_right = 330.0
+offset_bottom = 127.99997
+pivot_offset = Vector2(165, 0)
+texture = ExtResource("5_mrtj8")
+patch_margin_left = 112
+patch_margin_right = 100
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(112, 0, 100, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ShopTab_n"
+
+[node name="ShopTab_n" type="NinePatchRect" parent="DesignCanvas/Popup/TapButton" unique_id=1377673699]
+layout_mode = 0
+offset_top = -3.0517578e-05
+offset_right = 330.0
+offset_bottom = 117.99997
+pivot_offset = Vector2(165, 0)
+texture = ExtResource("5_mrtj8")
+patch_margin_left = 112
+patch_margin_right = 100
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/1/0",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/1/0",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(0, -3.0517578e-05, 330, 118)
+metadata/ui_convert_patch_margins = Vector4(112, 0, 100, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/TapButton/ShopTab_n" unique_id=1521230223]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_l1a28")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_qgga7")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_o1q25")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_v3k0q")
+theme_override_styles/focus = SubResource("StyleBoxFlat_30il6")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Text_Tap" type="Label" parent="DesignCanvas/Popup/TapButton/ShopTab_n" unique_id=248545362]
+material = SubResource("ShaderMaterial_pxy0a")
+layout_mode = 0
+offset_left = 65.0
+offset_top = 26.225945
+offset_right = 265.0
+offset_bottom = 91.96507
+pivot_offset = Vector2(100, 25)
+theme_override_colors/font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+text = "Gold"
+label_settings = SubResource("LabelSettings_3kare")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(65, 34.00003, 200, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(71, 65.73913)
+
+[node name="@NinePatchRect@182" type="NinePatchRect" parent="DesignCanvas/Popup/TapButton" unique_id=79382909]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 330.0
+offset_top = 9.9999695
+offset_right = 660.0
+offset_bottom = 127.99997
+pivot_offset = Vector2(165, 0)
+texture = ExtResource("5_mrtj8")
+patch_margin_left = 112
+patch_margin_right = 100
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(112, 0, 100, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ShopTab_n"
+
+[node name="@NinePatchRect@181" type="NinePatchRect" parent="DesignCanvas/Popup/TapButton" unique_id=995990742]
+layout_mode = 0
+offset_left = 330.0
+offset_top = -3.0517578e-05
+offset_right = 660.0
+offset_bottom = 117.99997
+pivot_offset = Vector2(165, 0)
+texture = ExtResource("5_mrtj8")
+patch_margin_left = 112
+patch_margin_right = 100
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/1/1",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/1/1",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(330, -3.0517578e-05, 330, 118)
+metadata/ui_convert_patch_margins = Vector4(112, 0, 100, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/TapButton/@NinePatchRect@181" unique_id=1261395807]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_lue4n")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_pamte")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_pnp8i")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_fstid")
+theme_override_styles/focus = SubResource("StyleBoxFlat_o7j2e")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Text_Tap" type="Label" parent="DesignCanvas/Popup/TapButton/@NinePatchRect@181" unique_id=907383826]
+material = SubResource("ShaderMaterial_opikb")
+layout_mode = 0
+offset_left = 65.0
+offset_top = 26.225945
+offset_right = 265.0
+offset_bottom = 91.96507
+pivot_offset = Vector2(100, 25)
+theme_override_colors/font_color = Color(0.5294118, 0.47058824, 0.38431373, 1)
+text = "Gem"
+label_settings = SubResource("LabelSettings_5pic1")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(65, 34.00003, 200, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(72, 65.73913)
+
+[node name="ShopTab_f_Shadow" type="NinePatchRect" parent="DesignCanvas/Popup/TapButton" unique_id=346261670]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 660.0
+offset_top = 9.9999695
+offset_right = 990.0
+offset_bottom = 127.99997
+pivot_offset = Vector2(165, 0)
+texture = ExtResource("7_xvm3j")
+patch_margin_left = 117
+patch_margin_right = 115
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(117, 0, 115, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ShopTab_f"
+
+[node name="ShopTab_f" type="NinePatchRect" parent="DesignCanvas/Popup/TapButton" unique_id=1546674876]
+layout_mode = 0
+offset_left = 660.0
+offset_top = -3.0517578e-05
+offset_right = 990.0
+offset_bottom = 117.99997
+pivot_offset = Vector2(165, 0)
+texture = ExtResource("7_xvm3j")
+patch_margin_left = 117
+patch_margin_right = 115
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/1/2",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/1/2",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(660, -3.0517578e-05, 330, 118)
+metadata/ui_convert_patch_margins = Vector4(117, 0, 115, 0)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/TapButton/ShopTab_f" unique_id=1517348500]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_sxw2f")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_7vt8y")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_fur2a")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_kit01")
+theme_override_styles/focus = SubResource("StyleBoxFlat_vs5li")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Text_Tap" type="Label" parent="DesignCanvas/Popup/TapButton/ShopTab_f" unique_id=1760756222]
+material = SubResource("ShaderMaterial_u2u7u")
+layout_mode = 0
+offset_left = 65.0
+offset_top = 26.225945
+offset_right = 265.0
+offset_bottom = 91.96507
+pivot_offset = Vector2(100, 25)
+theme_override_colors/font_color = Color(0.8862745, 0.78039217, 0.6, 1)
+text = "Soul Gem"
+label_settings = SubResource("LabelSettings_fq3ge")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/1/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(65, 34.00003, 200, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(151, 65.73913)
+
+[node name="Scroll_Rect" type="ColorRect" parent="DesignCanvas/Popup" unique_id=2461896]
+clip_contents = true
+layout_mode = 0
+offset_left = 44.04901
+offset_top = 150.15002
+offset_right = 1662.1289
+offset_bottom = 841.95
+pivot_offset = Vector2(809.0399, 345.9)
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_scroll_rect = true
+metadata/ui_convert_interaction = {
+"content": "root/1/2/0",
+"enabled": true,
+"horizontal": true,
+"key": "root/1/2",
+"kind": "ScrollRect",
+"sensitivity": 1.0,
+"vertical": false,
+"viewport": "root/1/2"
+}
+metadata/ui_convert_range_original_rect = Rect2(44.04901, 150.15002, 1618.0798, 691.8)
+metadata/ui_convert_image_color = Color(1, 1, 1, 0)
+
+[node name="UIControl" type="Control" parent="DesignCanvas/Popup/Scroll_Rect" unique_id=563509074]
+anchors_preset = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "ScrollRect"
+
+[node name="Contents" type="Control" parent="DesignCanvas/Popup/Scroll_Rect" unique_id=557701099]
+anchors_preset = 0
+offset_top = 4.1199646
+offset_right = 1754.0
+offset_bottom = 677.22
+pivot_offset = Vector2(0, 336.55)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/unity_layout = {
+"constraintCount": 0.0,
+"kind": "HorizontalLayoutGroup",
+"paddingBottom": 0.0,
+"paddingLeft": 50.0,
+"paddingRight": 50.0,
+"paddingTop": 0.0,
+"spacing": 26.0
+}
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 4.1199646, 1754, 673.1)
+
+[node name="ShopSoulGem" type="ColorRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents" unique_id=292535981]
+layout_mode = 0
+offset_left = 50.0
+offset_right = 444.0
+offset_bottom = 673.1
+pivot_offset = Vector2(197, 336.55)
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(50, 0, 394, 673.1)
+metadata/ui_convert_image_color = Color(1, 1, 1, 0)
+
+[node name="ShopProduct" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem" unique_id=524919124]
+layout_mode = 0
+offset_top = 8.600006
+offset_right = 394.0
+offset_bottom = 502.6
+pivot_offset = Vector2(197, 247)
+texture = ExtResource("8_1g4br")
+patch_margin_left = 68
+patch_margin_top = 105
+patch_margin_right = 76
+patch_margin_bottom = 49
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 8.600006, 394, 494)
+metadata/ui_convert_patch_margins = Vector4(68, 105, 76, 49)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Image_Soulgem1" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem/ShopProduct" unique_id=1046351584]
+layout_mode = 0
+offset_left = 93.5
+offset_top = 126.50003
+offset_right = 300.5
+offset_bottom = 287.50003
+pivot_offset = Vector2(103.5, 80.5)
+mouse_filter = 2
+texture = ExtResource("9_k7fli")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/0/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(93.5, 126.50003, 207, 161)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Value" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem/ShopProduct" unique_id=54113233]
+material = SubResource("ShaderMaterial_egcox")
+layout_mode = 0
+offset_left = 43.620056
+offset_top = 368.326
+offset_right = 350.38007
+offset_bottom = 434.06512
+pivot_offset = Vector2(153.38, 25)
+theme_override_colors/font_color = Color(1, 0.21568628, 0.21568628, 1)
+text = "1,000"
+label_settings = SubResource("LabelSettings_xckxw")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/0/0/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.620056, 376.10007, 306.76, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(98, 65.73913)
+
+[node name="ButtonBlue_Shadow" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem" unique_id=361490967]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 48.700012
+offset_top = 553.1
+offset_right = 348.7
+offset_bottom = 680.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ButtonBlue"
+
+[node name="ButtonBlue" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem" unique_id=1153157863]
+layout_mode = 0
+offset_left = 48.700012
+offset_top = 543.1
+offset_right = 348.7
+offset_bottom = 670.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/2/0/0/1",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/2/0/0/1",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(48.700012, 543.1, 300, 127)
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem/ButtonBlue" unique_id=1720604300]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_6b321")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_nyjcd")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_7h0ln")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_s4vaa")
+theme_override_styles/focus = SubResource("StyleBoxFlat_1nj42")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Icon_Gem_Shadow" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem/ButtonBlue" unique_id=120766000]
+self_modulate = Color(0, 0, 0, 0.4)
+layout_mode = 0
+offset_left = 58.5
+offset_top = 42.0
+offset_right = 125.5
+offset_bottom = 95.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Icon_Gem"
+
+[node name="Icon_Gem" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem/ButtonBlue" unique_id=1563220660]
+layout_mode = 0
+offset_left = 48.5
+offset_top = 32.0
+offset_right = 115.5
+offset_bottom = 85.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/0/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(48.5, 32, 67, 53)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Cost" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/ShopSoulGem/ButtonBlue" unique_id=391207761]
+layout_mode = 0
+offset_left = 132.34332
+offset_top = 25.168442
+offset_right = 249.99664
+offset_bottom = 91.25063
+pivot_offset = Vector2(58.82666, 25)
+theme_override_colors/font_color = Color(0.8745098, 1, 1, 1)
+text = "10"
+label_settings = SubResource("LabelSettings_mfwna")
+horizontal_alignment = 2
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/0/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(132.34332, 33.5, 117.65332, 50)
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(42, 66.08219)
+
+[node name="@ColorRect@183" type="ColorRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents" unique_id=1206534563]
+layout_mode = 0
+offset_left = 470.0
+offset_right = 864.0
+offset_bottom = 673.1
+pivot_offset = Vector2(197, 336.55)
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(470, 0, 394, 673.1)
+metadata/ui_convert_image_color = Color(1, 1, 1, 0)
+
+[node name="ShopProduct" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183" unique_id=963342842]
+layout_mode = 0
+offset_top = 8.600006
+offset_right = 394.0
+offset_bottom = 502.6
+pivot_offset = Vector2(197, 247)
+texture = ExtResource("8_1g4br")
+patch_margin_left = 68
+patch_margin_top = 105
+patch_margin_right = 76
+patch_margin_bottom = 49
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 8.600006, 394, 494)
+metadata/ui_convert_patch_margins = Vector4(68, 105, 76, 49)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Image_Soulgem2" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ShopProduct" unique_id=713532529]
+layout_mode = 0
+offset_left = 89.380005
+offset_top = 77.50003
+offset_right = 314.38
+offset_bottom = 336.50003
+pivot_offset = Vector2(112.5, 129.5)
+mouse_filter = 2
+texture = ExtResource("13_vhd6g")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(89.380005, 77.50003, 225, 259)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Value" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ShopProduct" unique_id=1110457723]
+material = SubResource("ShaderMaterial_np2xr")
+layout_mode = 0
+offset_left = 43.619995
+offset_top = 368.326
+offset_right = 350.38
+offset_bottom = 434.06512
+pivot_offset = Vector2(153.38, 25)
+theme_override_colors/font_color = Color(1, 0.21568628, 0.21568628, 1)
+text = "6,300"
+label_settings = SubResource("LabelSettings_mn4ma")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/0/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.619995, 376.10007, 306.76, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(96, 65.73913)
+
+[node name="Text_Bouns" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ShopProduct" unique_id=74145103]
+layout_mode = 0
+offset_left = 43.619995
+offset_top = 412.20905
+offset_right = 350.38
+offset_bottom = 463.33948
+pivot_offset = Vector2(153.38, 14.967453)
+theme_override_colors/font_color = Color(0.8901961, 0.43137255, 0.015686275, 1)
+text = "Bonus +5%"
+label_settings = SubResource("LabelSettings_l0bb5")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/0/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.619995, 422.73257, 306.76, 29.934898)
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(147, 51.130436)
+
+[node name="ButtonBlue_Shadow" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183" unique_id=1509316154]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 48.700012
+offset_top = 553.1
+offset_right = 348.7
+offset_bottom = 680.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ButtonBlue"
+
+[node name="ButtonBlue" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183" unique_id=40407490]
+layout_mode = 0
+offset_left = 48.700012
+offset_top = 543.1
+offset_right = 348.7
+offset_bottom = 670.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/2/0/1/1",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/2/0/1/1",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(48.700012, 543.1, 300, 127)
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ButtonBlue" unique_id=1881049063]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_ppx2l")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_r435k")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_lv77u")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_6e1jd")
+theme_override_styles/focus = SubResource("StyleBoxFlat_gc5ch")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Icon_Gem_Shadow" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ButtonBlue" unique_id=1179904805]
+self_modulate = Color(0, 0, 0, 0.4)
+layout_mode = 0
+offset_left = 58.5
+offset_top = 42.0
+offset_right = 125.5
+offset_bottom = 95.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Icon_Gem"
+
+[node name="Icon_Gem" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ButtonBlue" unique_id=652999954]
+layout_mode = 0
+offset_left = 48.5
+offset_top = 32.0
+offset_right = 115.5
+offset_bottom = 85.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(48.5, 32, 67, 53)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Cost" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/ButtonBlue" unique_id=1304042601]
+layout_mode = 0
+offset_left = 132.34332
+offset_top = 25.168442
+offset_right = 249.99664
+offset_bottom = 91.25063
+pivot_offset = Vector2(58.82666, 25)
+theme_override_colors/font_color = Color(0.8745098, 1, 1, 1)
+text = "60"
+label_settings = SubResource("LabelSettings_bpd2y")
+horizontal_alignment = 2
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(132.34332, 33.5, 117.65332, 50)
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(46, 66.08219)
+
+[node name="Label_Flag_Red" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183" unique_id=218603122]
+layout_mode = 0
+offset_left = 256.20007
+offset_top = 3.0517578e-05
+offset_right = 368.20007
+offset_bottom = 74.00003
+pivot_offset = Vector2(56, 37)
+mouse_filter = 2
+texture = ExtResource("14_h43oq")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(256.20007, 3.0517578e-05, 112, 74)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@183/Label_Flag_Red" unique_id=493225319]
+layout_mode = 0
+offset_left = 1.767334
+offset_top = 4.5719285
+offset_right = 110.232666
+offset_bottom = 63.311657
+pivot_offset = Vector2(54.232666, 25)
+theme_override_colors/font_color = Color(0.5294118, 0.09411765, 0.101960786, 1)
+text = "HOT"
+label_settings = SubResource("LabelSettings_v4mmf")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/1/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1.767334, 9.199982, 108.46533, 50)
+metadata/unity_font_asset = "Changa-Bold SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(57, 58.739727)
+
+[node name="@ColorRect@184" type="ColorRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents" unique_id=135310990]
+layout_mode = 0
+offset_left = 890.0
+offset_right = 1284.0
+offset_bottom = 673.1
+pivot_offset = Vector2(197, 336.55)
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(890, 0, 394, 673.1)
+metadata/ui_convert_image_color = Color(1, 1, 1, 0)
+
+[node name="ShopProduct" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184" unique_id=1455122058]
+layout_mode = 0
+offset_top = 8.600006
+offset_right = 394.0
+offset_bottom = 502.6
+pivot_offset = Vector2(197, 247)
+texture = ExtResource("8_1g4br")
+patch_margin_left = 68
+patch_margin_top = 105
+patch_margin_right = 76
+patch_margin_bottom = 49
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 8.600006, 394, 494)
+metadata/ui_convert_patch_margins = Vector4(68, 105, 76, 49)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Image_Soulgem3" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ShopProduct" unique_id=377451473]
+layout_mode = 0
+offset_left = 57.19995
+offset_top = 71.30002
+offset_right = 343.19995
+offset_bottom = 347.30002
+pivot_offset = Vector2(143, 138)
+mouse_filter = 2
+texture = ExtResource("16_a87pt")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(57.19995, 71.30002, 286, 276)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Value" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ShopProduct" unique_id=2119751598]
+material = SubResource("ShaderMaterial_lx5st")
+layout_mode = 0
+offset_left = 43.619995
+offset_top = 368.326
+offset_right = 350.38
+offset_bottom = 434.06512
+pivot_offset = Vector2(153.38, 25)
+theme_override_colors/font_color = Color(1, 0.21568628, 0.21568628, 1)
+text = "27,600"
+label_settings = SubResource("LabelSettings_7888p")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/0/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.619995, 376.10007, 306.76, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(115, 65.73913)
+
+[node name="Text_Bouns" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ShopProduct" unique_id=408014692]
+layout_mode = 0
+offset_left = 43.619995
+offset_top = 412.20905
+offset_right = 350.38
+offset_bottom = 463.33948
+pivot_offset = Vector2(153.38, 14.967453)
+theme_override_colors/font_color = Color(0.8901961, 0.43137255, 0.015686275, 1)
+text = "Bonus +15%"
+label_settings = SubResource("LabelSettings_vcu4m")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/0/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.619995, 422.73257, 306.76, 29.934898)
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(160, 51.130436)
+
+[node name="ButtonBlue_Shadow" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184" unique_id=617474392]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 48.700073
+offset_top = 553.1
+offset_right = 348.70007
+offset_bottom = 680.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ButtonBlue"
+
+[node name="ButtonBlue" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184" unique_id=1595284929]
+layout_mode = 0
+offset_left = 48.700073
+offset_top = 543.1
+offset_right = 348.70007
+offset_bottom = 670.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/2/0/2/1",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/2/0/2/1",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(48.700073, 543.1, 300, 127)
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ButtonBlue" unique_id=884299110]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_ayeo2")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_mhhcw")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_mebcl")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_dhwj3")
+theme_override_styles/focus = SubResource("StyleBoxFlat_72y4s")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Icon_Gem_Shadow" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ButtonBlue" unique_id=554198015]
+self_modulate = Color(0, 0, 0, 0.4)
+layout_mode = 0
+offset_left = 58.5
+offset_top = 42.0
+offset_right = 125.5
+offset_bottom = 95.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Icon_Gem"
+
+[node name="Icon_Gem" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ButtonBlue" unique_id=392284802]
+layout_mode = 0
+offset_left = 48.5
+offset_top = 32.0
+offset_right = 115.5
+offset_bottom = 85.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(48.5, 32, 67, 53)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Cost" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/ButtonBlue" unique_id=1860214715]
+layout_mode = 0
+offset_left = 132.34326
+offset_top = 25.168442
+offset_right = 249.99658
+offset_bottom = 91.25063
+pivot_offset = Vector2(58.82666, 25)
+theme_override_colors/font_color = Color(0.8745098, 1, 1, 1)
+text = "120"
+label_settings = SubResource("LabelSettings_dg2bt")
+horizontal_alignment = 2
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(132.34326, 33.5, 117.65332, 50)
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(64, 66.08219)
+
+[node name="Label_Flag_Purple" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184" unique_id=1044663603]
+layout_mode = 0
+offset_left = 256.20007
+offset_top = 3.0517578e-05
+offset_right = 368.20007
+offset_bottom = 74.00003
+pivot_offset = Vector2(56, 37)
+mouse_filter = 2
+texture = ExtResource("17_k3rm3")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(256.20007, 3.0517578e-05, 112, 74)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@184/Label_Flag_Purple" unique_id=1242130869]
+layout_mode = 0
+offset_left = 1.767334
+offset_top = 4.5719285
+offset_right = 110.232666
+offset_bottom = 63.311657
+pivot_offset = Vector2(54.232666, 25)
+theme_override_colors/font_color = Color(0.2901961, 0.039215688, 0.62352943, 1)
+text = "BEST"
+label_settings = SubResource("LabelSettings_qebno")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/2/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1.767334, 9.199982, 108.46533, 50)
+metadata/unity_font_asset = "Changa-Bold SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(69, 58.739727)
+
+[node name="@ColorRect@185" type="ColorRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents" unique_id=666339468]
+layout_mode = 0
+offset_left = 1309.9999
+offset_right = 1703.9999
+offset_bottom = 673.1
+pivot_offset = Vector2(197, 336.55)
+mouse_filter = 2
+color = Color(1, 1, 1, 0)
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(1309.9999, 0, 394, 673.1)
+metadata/ui_convert_image_color = Color(1, 1, 1, 0)
+
+[node name="ShopProduct" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185" unique_id=1492108299]
+layout_mode = 0
+offset_top = 8.600006
+offset_right = 394.0
+offset_bottom = 502.6
+pivot_offset = Vector2(197, 247)
+texture = ExtResource("8_1g4br")
+patch_margin_left = 68
+patch_margin_top = 105
+patch_margin_right = 76
+patch_margin_bottom = 49
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(0, 8.600006, 394, 494)
+metadata/ui_convert_patch_margins = Vector4(68, 105, 76, 49)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Image_Soulgem4" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ShopProduct" unique_id=193000831]
+layout_mode = 0
+offset_left = 25.0
+offset_top = 57.599976
+offset_right = 378.0
+offset_bottom = 341.59998
+pivot_offset = Vector2(176.5, 142)
+mouse_filter = 2
+texture = ExtResource("18_pmval")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/0/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(25, 57.599976, 353, 284)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Value" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ShopProduct" unique_id=6590821]
+material = SubResource("ShaderMaterial_g66k3")
+layout_mode = 0
+offset_left = 43.619995
+offset_top = 368.326
+offset_right = 350.38
+offset_bottom = 434.06512
+pivot_offset = Vector2(153.38, 25)
+theme_override_colors/font_color = Color(1, 0.21568628, 0.21568628, 1)
+text = "57,600"
+label_settings = SubResource("LabelSettings_ryro8")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/0/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.619995, 376.10007, 306.76, 50)
+metadata/ui_convert_bmfont_sharpen = 1.565217391304348
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(113, 65.73913)
+
+[node name="Text_Bouns" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ShopProduct" unique_id=1887399256]
+layout_mode = 0
+offset_left = 43.619995
+offset_top = 412.20905
+offset_right = 350.38
+offset_bottom = 463.33948
+pivot_offset = Vector2(153.38, 14.967453)
+theme_override_colors/font_color = Color(0.8901961, 0.43137255, 0.015686275, 1)
+text = "Bonus +20%"
+label_settings = SubResource("LabelSettings_qlr2m")
+horizontal_alignment = 1
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/0/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(43.619995, 422.73257, 306.76, 29.934898)
+metadata/unity_font_asset = "Changa-Medium SDF"
+metadata/unity_font_material = "Changa-Medium Material"
+metadata/ui_convert_computed_minimum_size = Vector2(166, 51.130436)
+
+[node name="ButtonBlue_Shadow" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185" unique_id=189190749]
+self_modulate = Color(0, 0, 0, 0.101960786)
+layout_mode = 0
+offset_left = 48.700195
+offset_top = 553.1
+offset_right = 348.7002
+offset_bottom = 680.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = ""
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "ButtonBlue"
+
+[node name="ButtonBlue" type="NinePatchRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185" unique_id=490151143]
+layout_mode = 0
+offset_left = 48.700195
+offset_top = 543.1
+offset_right = 348.7002
+offset_bottom = 670.1
+pivot_offset = Vector2(150, 63.5)
+texture = ExtResource("10_8k6lq")
+patch_margin_left = 72
+patch_margin_top = 33
+patch_margin_right = 87
+patch_margin_bottom = 44
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"disabledColor": [0.784313738, 0.784313738, 0.784313738, 0.5019608],
+"enabled": true,
+"highlightedColor": [0.9607843, 0.9607843, 0.9607843, 1.0],
+"interactable": true,
+"key": "root/1/2/0/3/1",
+"kind": "Button",
+"normalColor": [1.0, 1.0, 1.0, 1.0],
+"pressedColor": [0.784313738, 0.784313738, 0.784313738, 1.0],
+"sourceType": "UnityEngine.UI.Button",
+"target": "root/1/2/0/3/1",
+"transition": "ColorTint"
+}
+metadata/ui_convert_range_original_rect = Rect2(48.700195, 543.1, 300, 127)
+metadata/ui_convert_patch_margins = Vector4(72, 33, 87, 44)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="UIControl" type="Button" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ButtonBlue" unique_id=2116701350]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/normal = SubResource("StyleBoxEmpty_j5806")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_eghkw")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_b4ebv")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_tvdr0")
+theme_override_styles/focus = SubResource("StyleBoxFlat_xfidp")
+flat = true
+metadata/ui_convert_interaction_control = true
+metadata/ui_convert_interaction_kind = "Button"
+
+[node name="Icon_Gem_Shadow" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ButtonBlue" unique_id=761848384]
+self_modulate = Color(0, 0, 0, 0.4)
+layout_mode = 0
+offset_left = 58.499756
+offset_top = 42.0
+offset_right = 125.499756
+offset_bottom = 95.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = ""
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+metadata/ui_convert_shadow_of = "Icon_Gem"
+
+[node name="Icon_Gem" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ButtonBlue" unique_id=1700911210]
+layout_mode = 0
+offset_left = 48.499756
+offset_top = 32.0
+offset_right = 115.499756
+offset_bottom = 85.0
+pivot_offset = Vector2(33.5, 26.5)
+mouse_filter = 2
+texture = ExtResource("11_nqtw4")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/1/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(48.499756, 32, 67, 53)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text_Cost" type="Label" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/ButtonBlue" unique_id=1917179390]
+layout_mode = 0
+offset_left = 132.34326
+offset_top = 25.168442
+offset_right = 249.99658
+offset_bottom = 91.25063
+pivot_offset = Vector2(58.82666, 25)
+theme_override_colors/font_color = Color(0.8745098, 1, 1, 1)
+text = "250"
+label_settings = SubResource("LabelSettings_8kwgj")
+horizontal_alignment = 2
+vertical_alignment = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/1/1",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(132.34326, 33.5, 117.65332, 50)
+metadata/unity_font_asset = "Changa-Bold_Underlay SDF"
+metadata/unity_font_material = "Changa-Bold SDF Material"
+metadata/ui_convert_computed_minimum_size = Vector2(66, 66.08219)
+
+[node name="Label_Flag_Purple" type="TextureRect" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185" unique_id=1576650257]
+layout_mode = 0
+offset_left = 256.20007
+offset_top = 3.0517578e-05
+offset_right = 368.20007
+offset_bottom = 74.00003
+pivot_offset = Vector2(56, 37)
+mouse_filter = 2
+texture = ExtResource("17_k3rm3")
+expand_mode = 1
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/2",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(256.20007, 3.0517578e-05, 112, 74)
+metadata/ui_convert_image_color = Color(1, 1, 1, 1)
+
+[node name="Text" type="Control" parent="DesignCanvas/Popup/Scroll_Rect/Contents/@ColorRect@185/Label_Flag_Purple" unique_id=1737636459]
+anchors_preset = 0
+offset_left = -1.5367432
+offset_top = 3.0249786
+offset_right = 111.99988
+offset_bottom = 65.37498
+pivot_offset = Vector2(56.76831, 31.175)
+mouse_filter = 2
+metadata/unity_id = "GlobalObjectId_V1-0-00000000000000000000000000000000-0-0"
+metadata/ui_convert_interaction = {
+"key": "root/1/2/0/3/2/0",
+"kind": ""
+}
+metadata/ui_convert_range_original_rect = Rect2(-1.5367432, 3.0249786, 113.53662, 62.35)

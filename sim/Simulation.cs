@@ -78,6 +78,7 @@ namespace Warhost.Sim
         private int _deathCount;
         private readonly int[] _hitX, _hitY, _hitFromX, _hitFromY;
         private readonly byte[] _hitUnit;
+        private readonly int[] _hitAttacker, _hitVictim, _deathIndex;
         private readonly int[] _lastHitFromX, _lastHitFromY;
         private int _hitCount;
 
@@ -136,6 +137,7 @@ namespace Warhost.Sim
             _hitX = new int[n]; _hitY = new int[n];
             _hitFromX = new int[n]; _hitFromY = new int[n];
             _hitUnit = new byte[n];
+            _hitAttacker = new int[n]; _hitVictim = new int[n]; _deathIndex = new int[n];
             _lastHitFromX = new int[n]; _lastHitFromY = new int[n];
 
             _regs = new Regiment[config.RegimentCapacity];
@@ -234,6 +236,12 @@ namespace Warhost.Sim
         public ReadOnlySpan<int> DeathFromY { get { return _deathFromY; } }
         public ReadOnlySpan<byte> DeathTeam { get { return _deathTeam; } }
         public ReadOnlySpan<byte> DeathUnit { get { return _deathUnit; } }
+        /// <summary>
+        /// Which soldier it was (its row in the soldier arrays). The row may already have
+        /// been handed to a new recruit by the time the view reads this: use it only to
+        /// look up what the view itself was keeping about the one who died.
+        /// </summary>
+        public ReadOnlySpan<int> DeathIndex { get { return _deathIndex; } }
 
         /// <summary>Blows that landed this tick. At most one per soldier, so never more than Capacity.</summary>
         public int HitCount { get { return _hitCount; } }
@@ -241,6 +249,9 @@ namespace Warhost.Sim
         public ReadOnlySpan<int> HitX { get { return _hitX; } }
         public ReadOnlySpan<int> HitY { get { return _hitY; } }
         public ReadOnlySpan<byte> HitUnit { get { return _hitUnit; } }
+        /// <summary>Who struck the blow and who took it (rows in the soldier arrays). The victim may be dead by now.</summary>
+        public ReadOnlySpan<int> HitAttacker { get { return _hitAttacker; } }
+        public ReadOnlySpan<int> HitVictim { get { return _hitVictim; } }
         /// <summary>Vector from the attacker to the victim (not unit length): the way the blow travelled.</summary>
         public ReadOnlySpan<int> HitFromX { get { return _hitFromX; } }
         public ReadOnlySpan<int> HitFromY { get { return _hitFromY; } }
@@ -549,6 +560,7 @@ namespace Warhost.Sim
             _deathFromY[_deathCount] = _lastHitFromY[i];
             _deathTeam[_deathCount] = _team[i];
             _deathUnit[_deathCount] = _unitType[i];
+            _deathIndex[_deathCount] = i;
             _deathCount++;
         }
 
