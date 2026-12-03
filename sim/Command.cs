@@ -5,6 +5,11 @@ namespace Warhost.Sim
         Wide = 0,
         Deep = 1,
         Wedge = 2,
+        /// <summary>
+        /// No ranks or files at all: a loose crowd filling a rough circle. What a group
+        /// the player has gathered by selecting soldiers stands in.
+        /// </summary>
+        Mob = 3,
     }
 
     public enum RegimentMode : byte
@@ -32,6 +37,8 @@ namespace Warhost.Sim
         AutoTrain = 7,
         /// <summary>Tell a barracks where to send soldiers. Regiment is the building, X a regiment or -1 for home.</summary>
         Rally = 8,
+        /// <summary>Pay for ranged archers at a barracks. Regiment is the building, X how many.</summary>
+        TrainArchers = 9,
     }
 
     /// <summary>
@@ -49,6 +56,36 @@ namespace Warhost.Sim
         public int X;
         public int Y;
         public Formation Formation;
+        /// <summary>
+        /// For Move, AttackMove and Hold given to soldiers picked by hand, not to a
+        /// regiment: the soldiers (rows in the soldier arrays). The sim gathers them into
+        /// one group and gives that group the order. Null for an order to a regiment.
+        /// Treat as read-only once the command is queued.
+        /// </summary>
+        public int[]? Soldiers;
+        /// <summary>
+        /// For Move and AttackMove: do this after whatever the group is already doing and
+        /// has already been told to do next, instead of dropping those for it.
+        /// </summary>
+        public bool Queued;
+
+        /// <summary>
+        /// An order to a hand-picked set of soldiers. They become one group: see
+        /// <c>Simulation.Regroup</c>.
+        /// </summary>
+        public static Command ToSoldiers(int tick, byte player, int sequence, CommandType type, int[] soldiers, Fix x, Fix y)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = type;
+            c.Regiment = -1;
+            c.X = x.Raw;
+            c.Y = y.Raw;
+            c.Soldiers = soldiers;
+            return c;
+        }
 
         public static Command Move(int tick, byte player, int sequence, int regiment, Fix x, Fix y, bool attack)
         {

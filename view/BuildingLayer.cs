@@ -16,10 +16,18 @@ namespace Warhost.View
         {
             "res://assets/buildings/human_hq.glb", // 0 = Human
             "res://assets/buildings/orc_hq.glb",   // 1 = Orc
-            "res://assets/buildings/elf_hq.glb",   // 2 = Elf (future)
+            "res://assets/buildings/elf_hq.glb",   // 2 = Elf
         };
+        private static readonly string[] BarracksPaths =
+        {
+            "res://assets/buildings/human_barracks.glb", // 0 = Human
+            "res://assets/buildings/orc_barracks.glb",   // 1 = Orc
+            "res://assets/buildings/elf_barracks.glb",   // 2 = Elf
+        };
+        private const string MinePath = "res://assets/buildings/gold_mine.glb";
         private const string BuildingShaderPath = "res://view/shaders/building.gdshader";
         private const float HqBaseFootprint = 14.4f;
+        private const float BarracksBaseFootprint = 10.8f;
 
         private const float HqHeight = 9f, BarracksHeight = 5f, RuinHeight = 0.7f, SlabHeight = 0.15f;
 
@@ -36,14 +44,19 @@ namespace Warhost.View
             public Look Look;
             public MeshInstance3D? Body;
             public float FullHeight;
+            public Vector3 BaseScale = Vector3.One;
+            public bool PivotAtBase;
         }
 
         private Visual[] _visuals = System.Array.Empty<Visual>();
         private StandardMaterial3D[] _mineMaterials = System.Array.Empty<StandardMaterial3D>();
+        private ShaderMaterial?[] _mineShaderMaterials = System.Array.Empty<ShaderMaterial?>();
         private StandardMaterial3D _gray = null!, _dark = null!, _slab = null!;
         private StandardMaterial3D[] _teamMaterials = System.Array.Empty<StandardMaterial3D>();
         private ShaderMaterial[] _buildingTeamMaterials = System.Array.Empty<ShaderMaterial>();
         private Mesh?[] _hqMeshes = System.Array.Empty<Mesh?>();
+        private Mesh?[] _barracksMeshes = System.Array.Empty<Mesh?>();
+        private Mesh? _mineMesh;
 
         public void Build(Simulation sim)
         {
@@ -57,6 +70,9 @@ namespace Warhost.View
 
             _hqMeshes = new Mesh?[HqPaths.Length];
             for (int u = 0; u < HqPaths.Length; u++) _hqMeshes[u] = LoadMeshFromScene(HqPaths[u]);
+            _barracksMeshes = new Mesh?[BarracksPaths.Length];
+            for (int u = 0; u < BarracksPaths.Length; u++) _barracksMeshes[u] = LoadMeshFromScene(BarracksPaths[u]);
+            _mineMesh = LoadMeshFromScene(MinePath);
             Shader? buildingShader = ResourceLoader.Exists(BuildingShaderPath)
                 ? GD.Load<Shader>(BuildingShaderPath)
                 : null;
@@ -85,10 +101,12 @@ namespace Warhost.View
                     new Vector3(plot.CellW * cell - 0.4f, SlabHeight, plot.CellH * cell - 0.4f), _slab, shadows: false);
             }
 
-            // Mines: a block of "ore" and a ring marking how close soldiers must stand.
+            // Mines: bespoke Blender gold mine model with team-colored banner/awning + capture ring.
             var mines = sim.CapturePoints;
             _mineMaterials = new StandardMaterial3D[mines.Length];
+            _mineShaderMaterials = new ShaderMaterial?[mines.Length];
             float radius = FixView.ToFloat(sim.Config.CaptureRadius);
+            Vector3 mapCentre = new Vector3(sim.Map.Width * cell * 0.5f, 0f, sim.Map.Height * cell * 0.5f);
             for (int m = 0; m < mines.Length; m++)
             {
                 Vector3 at = FixView.ToGround(mines[m].X, mines[m].Y);
@@ -97,8 +115,30 @@ namespace Warhost.View
                     AlbedoColor = Neutral,
                     ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                 };
-                AddBox(this, at + new Vector3(0f, 0.9f, 0f), new Vector3(3f, 1.8f, 3f), _gray, shadows: true);
-                AddBox(this, at + new Vector3(0f, 2.1f, 0f), new Vector3(3.2f, 0.6f, 3.2f), _mineMaterials[m], shadows: false);
+                if (_mineMesh != null && buildingShader != null)
+                {
+                    ShaderMaterial sm = new ShaderMaterial { Shader = buildingShader };
+                    sm.SetShaderParameter("team_color", Neutral);
+                    _mineShaderMaterials[m] = sm;
+
+                    // Orient the mine tunnel mouth gently toward the centre of the battlefield.
+                    Vector3 toCentre = mapCentre - at;
+                    float yaw = toCentre.LengthSquared() > 1f ? Mathf.Atan2(-toCentre.Z, toCentre.X) : 0f;
+                    AddChild(new MeshInstance3D
+                    {
+                        Name = "GoldMine_" + m,
+                        Mesh = _mineMesh,
+                        MaterialOverride = sm,
+                        Position = at,
+                        Rotation = new Vector3(0f, yaw, 0f),
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    });
+                }
+                else
+                {
+                    AddBox(this, at + new Vector3(0f, 0.9f, 0f), new Vector3(3f, 1.8f, 3f), _gray, shadows: true);
+                    AddBox(this, at + new Vector3(0f, 2.1f, 0f), new Vector3(3.2f, 0.6f, 3.2f), _mineMaterials[m], shadows: false);
+                }
                 AddChild(new MeshInstance3D
                 {
                     Mesh = new TorusMesh { InnerRadius = radius - 0.35f, OuterRadius = radius, Rings = 64, RingSegments = 4 },
@@ -141,15 +181,28 @@ namespace Warhost.View
                     // Rises out of the ground as it is built.
                     float total = sim.Config.BarracksBuildTicks;
                     float done = Mathf.Clamp(1f - b.BuildTicksLeft / total, 0.05f, 1f);
-                    v.Body.Scale = new Vector3(1f, done, 1f);
-                    v.Body.Position = new Vector3(0f, v.FullHeight * done / 2f, 0f);
+                    if (v.PivotAtBase)
+                    {
+                        v.Body.Scale = new Vector3(v.BaseScale.X, v.BaseScale.Y * done, v.BaseScale.Z);
+                        v.Body.Position = Vector3.Zero;
+                    }
+                    else
+                    {
+                        v.Body.Scale = new Vector3(1f, done, 1f);
+                        v.Body.Position = new Vector3(0f, v.FullHeight * done / 2f, 0f);
+                    }
                 }
             }
 
             var mines = sim.CapturePoints;
             for (int m = 0; m < mines.Length && m < _mineMaterials.Length; m++)
             {
-                _mineMaterials[m].AlbedoColor = mines[m].Owner >= 0 ? TeamColors.Body[mines[m].Owner] : Neutral;
+                Color col = mines[m].Owner >= 0 ? TeamColors.Body[mines[m].Owner] : Neutral;
+                _mineMaterials[m].AlbedoColor = col;
+                if (m < _mineShaderMaterials.Length && _mineShaderMaterials[m] != null)
+                {
+                    _mineShaderMaterials[m]!.SetShaderParameter("team_color", col);
+                }
             }
         }
 
@@ -166,40 +219,48 @@ namespace Warhost.View
                 return;
             }
 
-            // Custom faction Headquarters mesh!
-            if (b.Kind == BuildingKind.Headquarters && b.Team >= 0)
+            // Custom faction Headquarters & Barracks meshes!
+            if ((b.Kind == BuildingKind.Headquarters || b.Kind == BuildingKind.Barracks) && b.Team >= 0)
             {
                 TeamState team = sim.TeamInfo(b.Team);
-                Mesh? hqMesh = team.UnitType < _hqMeshes.Length ? _hqMeshes[team.UnitType] : null;
-                if (hqMesh != null)
+                bool isHq = b.Kind == BuildingKind.Headquarters;
+                Mesh?[] pool = isHq ? _hqMeshes : _barracksMeshes;
+                Mesh? mesh = team.UnitType < pool.Length ? pool[team.UnitType] : null;
+                if (mesh != null)
                 {
                     float yaw = Mathf.Atan2(-team.FaceY, team.FaceX);
-                    float sx = width / HqBaseFootprint;
-                    float sz = depth / HqBaseFootprint;
+                    float baseFootprint = isHq ? HqBaseFootprint : BarracksBaseFootprint;
+                    float sx = width / baseFootprint;
+                    float sz = depth / baseFootprint;
                     float sy = (sx + sz) * 0.5f;
+                    Vector3 baseScale = new Vector3(sx, sy, sz);
 
                     Material mat = b.Team < _buildingTeamMaterials.Length && _buildingTeamMaterials[b.Team] != null
                         ? _buildingTeamMaterials[b.Team]
                         : _gray;
 
-                    MeshInstance3D hq = new MeshInstance3D
+                    MeshInstance3D building = new MeshInstance3D
                     {
-                        Name = "FactionHQ_" + team.UnitType,
-                        Mesh = hqMesh,
+                        Name = (isHq ? "FactionHQ_" : "FactionBarracks_") + team.UnitType,
+                        Mesh = mesh,
                         MaterialOverride = mat,
                         Rotation = new Vector3(0f, yaw, 0f),
-                        Scale = new Vector3(sx, sy, sz),
+                        Scale = baseScale,
                         CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
                     };
-                    root.AddChild(hq);
-                    v.Body = hq;
-                    v.FullHeight = HqHeight;
+                    root.AddChild(building);
+                    v.Body = building;
+                    v.FullHeight = isHq ? HqHeight : BarracksHeight;
+                    v.BaseScale = baseScale;
+                    v.PivotAtBase = true;
                     return;
                 }
             }
 
             float height = b.Kind == BuildingKind.Headquarters ? HqHeight : BarracksHeight;
             v.FullHeight = height;
+            v.BaseScale = Vector3.One;
+            v.PivotAtBase = false;
             v.Body = AddBox(root, new Vector3(0f, height / 2f, 0f), new Vector3(width, height, depth), _gray, shadows: true);
             if (v.Look == Look.Standing)
             {

@@ -95,15 +95,66 @@ namespace Warhost.Sim
         //
         // A town is laid out in its own frame: u runs the way the town faces, v to its
         // right, both in cells from the town centre. The headquarters sits in the middle
-        // with three plots down each side and the front left open.
+        // and the six plots stand round it in a rough ring, each town's a little different
+        // (asked for by the owner: the old two straight rows looked like a car park).
+        // The widest gap in the ring is at the front, where regiments form up.
 
         private static readonly int[] HqLocal = { -4, 3, -4, 3 };            // u0, u1, v0, v1
-        private static readonly int[][] PlotLocal =
+        private const int PlotsPerTown = 6, PlotCells = 6;
+        // Where the plots sit round the ring, as steps of AngleTable's 840 to the circle,
+        // measured from straight ahead: 40, 95, 150, 210, 265 and 320 degrees.
+        private static readonly int[] PlotAngle = { 93, 222, 350, 490, 618, 747 };
+        private const int PlotAngleJitter = 12;             // about 5 degrees either way
+        private const int PlotRingNear = 12, PlotRingFar = 15;      // cells from the town centre
+        private const int PlotGap = 2;                      // cells kept clear between any two footprints
+
+        /// <summary>
+        /// Picks where one town's six plots go: {u0, u1, v0, v1} for each, in the town's
+        /// own frame. Each is nudged round the ring and in or out by the generator given,
+        /// and the whole set is thrown again if any two would stand too close to walk
+        /// between. If no throw works the plots go on the ring exactly, which always does.
+        /// </summary>
+        private static void PlacePlots(ref SimRng rng, int[][] plots)
         {
-            new[] { 5, 10, -15, -10 }, new[] { 5, 10, 10, 15 },
-            new[] { -3, 2, -15, -10 }, new[] { -3, 2, 10, 15 },
-            new[] { -11, -6, -15, -10 }, new[] { -11, -6, 10, 15 },
-        };
+            for (int attempt = 0; attempt <= 16; attempt++)
+            {
+                bool exact = attempt == 16;
+                for (int p = 0; p < PlotsPerTown; p++)
+                {
+                    int angle = PlotAngle[p] + (exact ? 0 : rng.NextInt(2 * PlotAngleJitter + 1) - PlotAngleJitter);
+                    int radius = exact ? PlotRingFar - 1 : PlotRingNear + rng.NextInt(PlotRingFar - PlotRingNear + 1);
+                    // To the nearest cell, the same whichever side of the town it is on.
+                    int u = RoundCells((long)radius * AngleTable.Cos(angle));
+                    int v = RoundCells((long)radius * AngleTable.Sin(angle));
+                    plots[p][0] = u - PlotCells / 2;
+                    plots[p][1] = u + PlotCells / 2 - 1;
+                    plots[p][2] = v - PlotCells / 2;
+                    plots[p][3] = v + PlotCells / 2 - 1;
+                }
+                if (exact) return;
+
+                bool roomy = true;
+                for (int a = 0; a < PlotsPerTown && roomy; a++)
+                {
+                    roomy = Apart(plots[a], HqLocal);
+                    for (int b = a + 1; b < PlotsPerTown && roomy; b++) roomy = Apart(plots[a], plots[b]);
+                }
+                if (roomy) return;
+            }
+        }
+
+        private static int RoundCells(long raw)
+        {
+            return (int)((raw >= 0 ? raw + Fix.OneRaw / 2 : raw - Fix.OneRaw / 2) / Fix.OneRaw);
+        }
+
+        /// <summary>True if two footprints have at least <see cref="PlotGap"/> clear cells between them.</summary>
+        private static bool Apart(int[] a, int[] b)
+        {
+            int gapU = a[0] > b[1] ? a[0] - b[1] - 1 : b[0] > a[1] ? b[0] - a[1] - 1 : -1;
+            int gapV = a[2] > b[3] ? a[2] - b[3] - 1 : b[2] > a[3] ? b[2] - a[3] - 1 : -1;
+            return gapU >= PlotGap || gapV >= PlotGap;
+        }
         private const int ApproachLocalU = 7;
         private const int MusterLocalU = 22, MusterSpacingCells = 5;
 
@@ -132,6 +183,8 @@ namespace Warhost.Sim
             List<Plot> plots = new List<Plot>();
             int cell = Config.CellSizeUnits;
             int shift = Fix.FractionalBits;
+            int[][] ring = new int[PlotsPerTown][];
+            for (int p = 0; p < PlotsPerTown; p++) ring[p] = new int[4];
 
             for (int t = 0; t < scenario.Towns.Length; t++)
             {
@@ -143,9 +196,14 @@ namespace Warhost.Sim
                 hqRects.Add(hq);
                 blocked.Add(hq);
 
-                for (int p = 0; p < PlotLocal.Length; p++)
+                // Each town throws its own layout, from the match seed and whose town it
+                // is, with a generator of its own so nothing else in the match shifts.
+                SimRng layout = new SimRng(scenario.Seed * 6364136223846793005UL + (ulong)(town.Team + 1) * 1442695040888963407UL);
+                PlacePlots(ref layout, ring);
+
+                for (int p = 0; p < PlotsPerTown; p++)
                 {
-                    int[] local = PlotLocal[p];
+                    int[] local = ring[p];
                     CellRect rect = LocalRect(cx, cy, fx, fy, local, TerrainKind.Plot);
                     blocked.Add(rect);
 
@@ -153,8 +211,13 @@ namespace Warhost.Sim
                     plot.Team = town.Team;
                     plot.CellX = rect.X; plot.CellY = rect.Y; plot.CellW = rect.W; plot.CellH = rect.H;
                     plot.Building = -1;
-                    // The door is the open cell just past the plot's front edge.
-                    LocalToCell(cx, cy, fx, fy, local[1] + 1, (local[2] + local[3]) / 2, out int dx, out int dy);
+                    // The door is the open cell just past the plot's outer edge: the side
+                    // facing away from the headquarters, so recruits step out of the town.
+                    int midU = (local[0] + local[1]) / 2, midV = (local[2] + local[3]) / 2;
+                    int doorU = midU, doorV = midV;
+                    if ((midU < 0 ? -midU : midU) >= (midV < 0 ? -midV : midV)) doorU = midU >= 0 ? local[1] + 1 : local[0] - 1;
+                    else doorV = midV >= 0 ? local[3] + 1 : local[2] - 1;
+                    LocalToCell(cx, cy, fx, fy, doorU, doorV, out int dx, out int dy);
                     plot.DoorX = (dx * cell << shift) + (cell << shift) / 2;
                     plot.DoorY = (dy * cell << shift) + (cell << shift) / 2;
                     // Each plot forms its regiments up in its own row out in front of the town.
@@ -225,6 +288,7 @@ namespace Warhost.Sim
             b.BuildTicksLeft = buildTicks;
             b.Rally = -1;
             b.MusterRegiment = -1;
+            b.MusterArcherRegiment = -1;
             b.CellX = rect.X; b.CellY = rect.Y; b.CellW = rect.W; b.CellH = rect.H;
             return id;
         }
@@ -272,6 +336,7 @@ namespace Warhost.Sim
             switch (c.Type)
             {
                 case CommandType.Train:
+                case CommandType.TrainArchers:
                 {
                     int count = c.X;
                     if (count <= 0) return;
@@ -279,7 +344,8 @@ namespace Warhost.Sim
                     int affordable = Config.SoldierCost > 0 ? team.Gold / Config.SoldierCost : count;
                     if (count > affordable) count = affordable;
                     team.Gold -= count * Config.SoldierCost;
-                    b.Queued += count;
+                    if (c.Type == CommandType.TrainArchers) b.QueuedArchers += count;
+                    else b.Queued += count;
                     break;
                 }
                 case CommandType.AutoTrain:
@@ -424,7 +490,8 @@ namespace Warhost.Sim
             }
 
             ref TeamState team = ref _teams[b.Team];
-            if (b.Queued == 0)
+            bool archer = b.QueuedArchers > 0;
+            if (!archer && b.Queued == 0)
             {
                 if (!b.AutoTrain || team.Gold < Config.SoldierCost) return;
                 if (_freeCount == 0 && _highWater >= _capacity) return;     // no room for another soldier: do not take the gold
@@ -433,13 +500,15 @@ namespace Warhost.Sim
             }
 
             if (_freeCount == 0 && _highWater >= _capacity) return;
-            int regiment = RallyTarget(ref b);
+            int regiment = RallyTarget(ref b, archer);
             if (regiment < 0) return;
 
-            int soldier = AddSoldier(regiment, b.DoorX, b.DoorY);
+            int unitType = archer ? Config.FindArcherFor(team.UnitType) : team.UnitType;
+            int soldier = AddSoldier(regiment, b.DoorX, b.DoorY, unitType);
             _enRoute[soldier] = true;
             _regs[regiment].EnRoute++;
-            b.Queued--;
+            if (archer) b.QueuedArchers--;
+            else b.Queued--;
             b.SpawnCooldown = Config.BarracksSpawnTicks;
         }
 
@@ -448,7 +517,7 @@ namespace Warhost.Sim
         /// rally on, or else the regiment it is mustering at home, started fresh when the
         /// last one filled up or marched off.
         /// </summary>
-        private int RallyTarget(ref Building b)
+        private int RallyTarget(ref Building b, bool archer)
         {
             if (b.Rally >= 0)
             {
@@ -458,25 +527,38 @@ namespace Warhost.Sim
                 else return -1;                                                              // full: hold the soldier back
             }
 
-            if (b.MusterRegiment >= 0)
+            int musterId = archer ? b.MusterArcherRegiment : b.MusterRegiment;
+            int musterAx = archer ? b.MusterArcherAnchorX : b.MusterAnchorX;
+            int musterAy = archer ? b.MusterArcherAnchorY : b.MusterAnchorY;
+            if (musterId >= 0)
             {
-                ref Regiment muster = ref _regs[b.MusterRegiment];
+                ref Regiment muster = ref _regs[musterId];
                 bool atHome = muster.Alive && muster.Team == b.Team && muster.Arrived
-                    && muster.AnchorX == b.MusterAnchorX && muster.AnchorY == b.MusterAnchorY;
-                if (atHome && muster.Count + muster.EnRoute < Config.MusterRegimentSize) return b.MusterRegiment;
+                    && muster.AnchorX == musterAx && muster.AnchorY == musterAy;
+                if (atHome && muster.Count + muster.EnRoute < Config.MusterRegimentSize) return musterId;
             }
 
             // Start a new one. Successive regiments form a little further out each time, so
             // one that has not been moved yet is not stood on.
             ref TeamState team = ref _teams[b.Team];
+            byte unitType = (byte)(archer ? Config.FindArcherFor(team.UnitType) : team.UnitType);
             long step = (long)(b.MusterSerial % 4) * (8 << Fix.FractionalBits);
             int x = b.MusterX + (int)(team.FaceX * step), y = b.MusterY + (int)(team.FaceY * step);
-            int id = CreateRegiment(b.Team, team.UnitType, x, y, team.FaceX << Fix.FractionalBits, team.FaceY << Fix.FractionalBits,
-                Formation.Wide, RegimentMode.Hold);
+            int id = CreateRegiment(b.Team, unitType, x, y, team.FaceX << Fix.FractionalBits, team.FaceY << Fix.FractionalBits,
+                Formation.Mob, RegimentMode.Hold);
             if (id < 0) return -1;
-            b.MusterRegiment = id;
-            b.MusterAnchorX = _regs[id].AnchorX;
-            b.MusterAnchorY = _regs[id].AnchorY;
+            if (archer)
+            {
+                b.MusterArcherRegiment = id;
+                b.MusterArcherAnchorX = _regs[id].AnchorX;
+                b.MusterArcherAnchorY = _regs[id].AnchorY;
+            }
+            else
+            {
+                b.MusterRegiment = id;
+                b.MusterAnchorX = _regs[id].AnchorX;
+                b.MusterAnchorY = _regs[id].AnchorY;
+            }
             b.MusterSerial++;
             return id;
         }
@@ -531,6 +613,7 @@ namespace Warhost.Sim
                 b.Hp = 0;
                 b.Alive = false;
                 b.Queued = 0;
+                b.QueuedArchers = 0;
                 if (b.Kind == BuildingKind.Headquarters) Defeat(b.Team);
             }
         }
@@ -567,12 +650,16 @@ namespace Warhost.Sim
                 h = HashInt(h, b.Hp);
                 h = HashInt(h, b.BuildTicksLeft);
                 h = HashInt(h, b.Queued);
+                h = HashInt(h, b.QueuedArchers);
                 h = HashInt(h, b.SpawnCooldown);
                 h = HashInt(h, b.Rally);
                 h = HashInt(h, b.MusterRegiment);
+                h = HashInt(h, b.MusterArcherRegiment);
                 h = HashInt(h, b.MusterSerial);
                 h = HashInt(h, b.MusterAnchorX);
                 h = HashInt(h, b.MusterAnchorY);
+                h = HashInt(h, b.MusterArcherAnchorX);
+                h = HashInt(h, b.MusterArcherAnchorY);
             }
             for (int p = 0; p < _plots.Length; p++) h = HashInt(h, _plots[p].Building);
             for (int p = 0; p < _points.Length; p++)

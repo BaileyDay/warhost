@@ -114,7 +114,9 @@ namespace Warhost.Sim
                     s.CooldownTicks = Int(u, "cooldownTicks");
                     // Speed is written in units per second.
                     s.SpeedPerTick = (Number(u, "speed") / c.TickRate).Raw;
+                    s.Range = u.TryGetProperty("range", out _) ? Number(u, "range").Raw : 0;
                     s.Faction = u.TryGetProperty("faction", out JsonElement faction) ? faction.GetString() ?? s.Name : s.Name;
+                    s.Title = u.TryGetProperty("title", out JsonElement title) ? title.GetString() ?? s.Faction : s.Faction;
                     s.DrawWidth = u.TryGetProperty("width", out _) ? Number(u, "width").Raw : Fix.OneRaw;
                     s.DrawHeight = u.TryGetProperty("height", out _) ? Number(u, "height").Raw : Fix.OneRaw;
                     if (s.MaxHp <= 0 || s.CooldownTicks <= 0) throw new FormatException("unit '" + s.Name + "' needs positive health and cooldownTicks");
@@ -284,7 +286,8 @@ namespace Warhost.Sim
                 case "wide": return Formation.Wide;
                 case "deep": return Formation.Deep;
                 case "wedge": return Formation.Wedge;
-                default: throw new FormatException("unknown formation '" + text + "' (wide, deep or wedge)");
+                case "mob": return Formation.Mob;
+                default: throw new FormatException("unknown formation '" + text + "' (wide, deep, wedge or mob)");
             }
         }
 

@@ -59,6 +59,9 @@ namespace Warhost.Sim
                 int px = _posX[i], py = _posY[i];
                 int myTeam = _team[i];
                 int speed = _unitSpeed[_unitType[i]];
+                int range = cfg.Units[_unitType[i]].Range;
+                int rangedTarget = -1;
+                int rangedDist = 0;
 
                 // Where this soldier belongs in the formation: its own slot, or in a fluid
                 // formation the nearest point inside the outline (itself, if already inside).
@@ -104,38 +107,61 @@ namespace Warhost.Sim
                     long sx = (long)slotX - px, sy = (long)slotY - py;
                     if (sx * sx + sy * sy > leash2) chase = 0;
                 }
-                if (chase > 0)
+                int searchRange = range > 0 && reg.MayEngage && !enRoute
+                    ? (range > chase ? range : chase)
+                    : chase;
+                if (searchRange > 0)
                 {
                     int enemy = -1;
                     int last = _target[i];
                     if (last >= 0 && _alive[last] && _team[last] != myTeam)
                     {
                         long ex = (long)_posX[last] - px, ey = (long)_posY[last] - py;
-                        if (ex * ex + ey * ey <= (long)chase * chase) enemy = last;
+                        if (ex * ex + ey * ey <= (long)searchRange * searchRange) enemy = last;
                     }
-                    if (enemy < 0) enemy = FindEnemy(px, py, myTeam, chase);
+                    if (enemy < 0)
+                    {
+                        enemy = range > 0
+                            ? FindRangedEnemy(px, py, myTeam, searchRange, i ^ (_tick * 131))
+                            : FindEnemy(px, py, myTeam, searchRange);
+                    }
                     if (enemy >= 0 && Map.SegmentClear(px, py, _posX[enemy], _posY[enemy]))
                     {
-                        goalKind = GoalEnemy;
-                        goalX = _posX[enemy];
-                        goalY = _posY[enemy];
-                        reg.EngagedNext++;
-                        reg.FocusSumX += goalX;
-                        reg.FocusSumY += goalY;
+                        long ex = (long)_posX[enemy] - px, ey = (long)_posY[enemy] - py;
+                        long ed2 = ex * ex + ey * ey;
+                        if (range > 0 && ed2 <= (long)range * range)
+                        {
+                            rangedTarget = enemy;
+                            rangedDist = Isqrt(ed2);
+                        }
+                        if (rangedTarget >= 0 || ed2 <= (long)chase * chase)
+                        {
+                            goalKind = GoalEnemy;
+                            goalX = _posX[enemy];
+                            goalY = _posY[enemy];
+                            reg.EngagedNext++;
+                            reg.FocusSumX += goalX;
+                            reg.FocusSumY += goalY;
+                        }
                     }
                     else if (_buildingCount > 0)
                     {
                         // No soldier to fight: is there an enemy building to pull down?
-                        int building = FindEnemyBuilding(px, py, myTeam, chase, out int wallX, out int wallY, out int wallDist);
+                        int building = FindEnemyBuilding(px, py, myTeam, searchRange, out int wallX, out int wallY, out int wallDist);
                         if (building >= 0)
                         {
-                            goalKind = GoalBuilding;
-                            goalX = wallX;
-                            goalY = wallY;
-                            reg.EngagedNext++;
-                            reg.FocusSumX += goalX;
-                            reg.FocusSumY += goalY;
-                            if (wallDist <= cfg.BuildingReach) _buildingTarget[i] = building;
+                            int reach = range > cfg.BuildingReach ? range : cfg.BuildingReach;
+                            bool canShootWall = range > 0 && wallDist <= range && Map.SegmentClear(px, py, wallX, wallY);
+                            if (canShootWall || wallDist <= chase)
+                            {
+                                goalKind = GoalBuilding;
+                                goalX = wallX;
+                                goalY = wallY;
+                                reg.EngagedNext++;
+                                reg.FocusSumX += goalX;
+                                reg.FocusSumY += goalY;
+                                if (wallDist <= reach && (range == 0 || canShootWall)) _buildingTarget[i] = building;
+                            }
                         }
                     }
                 }
@@ -201,8 +227,12 @@ namespace Warhost.Sim
                     }
                     else
                     {
-                        // Stop touching an enemy, with a shoulder against a wall, or short of the general fight.
-                        int stop = goalKind == GoalEnemy ? separation : goalKind == GoalBuilding ? cfg.SoldierRadius : focusStop;
+                        // Stop touching an enemy, at bow range for archers, with a shoulder against a wall, or short of the general fight.
+                        int stop = goalKind == GoalEnemy
+                            ? (range > 0 ? range : separation)
+                            : goalKind == GoalBuilding
+                                ? (range > 0 ? range : cfg.SoldierRadius)
+                                : focusStop;
                         int room = goalDist - stop;
                         if (room > 0) want = room < speed ? room : speed;
                     }
@@ -440,19 +470,38 @@ namespace Warhost.Sim
                 _pushY[i] = (int)pushY;
 
                 // ---- 5. who can this soldier hit, and which way does it turn? ---------------
-                _target[i] = nearest;
-                if (nearest >= 0 && nearestD2 <= contact2)
+                if (rangedTarget >= 0)
                 {
-                    _contactTarget[i] = nearest;
-                    _contactDist[i] = Isqrt(nearestD2);
+                    _target[i] = rangedTarget;
+                    _contactTarget[i] = rangedTarget;
+                    _contactDist[i] = rangedDist;
                 }
                 else
                 {
-                    _contactTarget[i] = -1;
+                    _target[i] = nearest;
+                    if (nearest >= 0 && nearestD2 <= contact2)
+                    {
+                        _contactTarget[i] = nearest;
+                        _contactDist[i] = Isqrt(nearestD2);
+                    }
+                    else
+                    {
+                        _contactTarget[i] = -1;
+                    }
                 }
 
                 int wantFaceX, wantFaceY;
-                if (nearest >= 0 && nearestD2 <= awareness2 && nearestD2 > 0)
+                if (rangedTarget >= 0 && rangedDist > 0)
+                {
+                    wantFaceX = (int)(((long)_posX[rangedTarget] - px) * Fix.OneRaw / rangedDist);
+                    wantFaceY = (int)(((long)_posY[rangedTarget] - py) * Fix.OneRaw / rangedDist);
+                }
+                else if (range > 0 && _buildingTarget[i] >= 0 && goalDist > 0)
+                {
+                    wantFaceX = dirX;
+                    wantFaceY = dirY;
+                }
+                else if (nearest >= 0 && nearestD2 <= awareness2 && nearestD2 > 0)
                 {
                     int nd = Isqrt(nearestD2);
                     wantFaceX = (int)(((long)_posX[nearest] - px) * Fix.OneRaw / nd);

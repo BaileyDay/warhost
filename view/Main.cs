@@ -11,10 +11,10 @@ namespace Warhost.View
     /// </summary>
     public partial class Main : Node3D
     {
-        // F1 to F8 load the first eight. F12 loads the last (the benchmark).
+        // F1 to F8 load the first eight. F12 loads benchmark_10k. K loads archers_demo.
         private static readonly string[] ScenarioFiles =
         {
-            "war", "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint", "long_war", "benchmark_10k",
+            "war", "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint", "long_war", "benchmark_10k", "archers_demo",
         };
         /// <summary>In a match with towns, the side the person plays. The computer plays the rest.</summary>
         private const int HumanTeam = 0;
@@ -58,6 +58,8 @@ namespace Warhost.View
         private SoldierLayer _soldiers = null!;
         private BloodLayer _blood = null!;
         private GoreLayer _gore = null!;
+        private ArrowLayer _arrows = null!;
+        private RagdollLayer _ragdolls = null!;
         private BuildingLayer _buildings = null!;
         private AiDirector? _ai;
 
@@ -68,19 +70,37 @@ namespace Warhost.View
         private Control _resourceRow = null!;
         private Control _bannerPanel = null!;
         private Label _banner = null!, _bannerNote = null!;
-        private Button _buildButton = null!, _trainButton = null!, _autoButton = null!, _rallyButton = null!, _homeButton = null!;
+        private Button _buildButton = null!, _trainButton = null!, _trainArchersButton = null!, _autoButton = null!, _rallyButton = null!, _homeButton = null!;
         private bool _autoButtonStyledOn;
         private RegimentOverlay _regimentLayer = null!;
         private Label _overlay = null!;
-        private PanelContainer _helpPanel = null!;
-        private Label _help = null!;
+        /// <summary>The developer read-out. Off unless asked for with the ` key; never saved.</summary>
+        private bool _showDebug;
+        private Control _helpPanel = null!;
+        private Label _status = null!;
+        private UnitCard _unitCard = null!;
+        private long _pickedHp;
+        private int _pickedUnit = -1, _pickedGroups, _pickedKinds;
+        private int[] _pickedByUnit = System.Array.Empty<int>();
         private GameSettings _settings = null!;
         private SettingsMenu _menu = null!;
         private UiAudio _uiAudio = null!;
+        private MusicPlayer _music = null!;
+        private BattleAudio _battleAudio = null!;
 
         // Input state.
         private int _activeTeam;
+        // What is selected is soldiers, not regiments: any of yours, picked with the mouse.
+        private bool[] _picked = System.Array.Empty<bool>();
+        private int _pickedCount;
+        /// <summary>Per regiment: every one of its soldiers is picked. Drives the outline and the route line.</summary>
         private bool[] _selected = System.Array.Empty<bool>();
+        private int[] _pickedIn = System.Array.Empty<int>();
+        /// <summary>Per soldier: the control group it was put in with Ctrl + a number, or 0.</summary>
+        private byte[] _groupOf = System.Array.Empty<byte>();
+        private int _lastGroupKey;
+        private ulong _lastGroupKeyMs, _lastClickMs;
+        private Vector2 _lastClickScreen;
         private readonly int[] _sequence = new int[Simulation.MaxTeams];
         private bool _leftDown, _dragging, _panning;
         private Vector2 _dragStartScreen;
@@ -105,6 +125,8 @@ namespace Warhost.View
             _soldiers = new SoldierLayer { Name = "Soldiers" };
             _blood = new BloodLayer { Name = "Blood" };
             _gore = new GoreLayer { Name = "Gore" };
+            _arrows = new ArrowLayer { Name = "Arrows" };
+            _ragdolls = new RagdollLayer { Name = "Ragdolls" };
             _buildings = new BuildingLayer { Name = "Buildings" };
             _rig = new CameraRig { Name = "CameraRig" };
             AddChild(_terrain);
@@ -112,11 +134,18 @@ namespace Warhost.View
             AddChild(_buildings);
             AddChild(_blood);
             AddChild(_gore);
+            AddChild(_arrows);
+            AddChild(_ragdolls);
             AddChild(_soldiers);
             AddChild(_rig);
+            _soldiers.Ragdolls = _ragdolls;
 
             _uiAudio = new UiAudio { Name = "UiAudio" };
             AddChild(_uiAudio);
+            _music = new MusicPlayer { Name = "MusicPlayer" };
+            AddChild(_music);
+            _battleAudio = new BattleAudio { Name = "BattleAudio" };
+            AddChild(_battleAudio);
 
             CanvasLayer hud = new CanvasLayer { Name = "Hud" };
             AddChild(hud);
@@ -129,21 +158,34 @@ namespace Warhost.View
             // Developer read-out: plain small print under the resource row, deliberately not stone.
             _overlay = MakeHudLabel(hud, new Vector2(12, 44));
 
-            // Key help: small plain print on a quiet dark strip along the bottom.
-            _helpPanel = new PanelContainer { Name = "HelpStrip", MouseFilter = Control.MouseFilterEnum.Ignore };
-            _helpPanel.AddThemeStyleboxOverride("panel", StoneTheme.QuietStyle());
-            hud.AddChild(_helpPanel);
-            _helpPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
-            _helpPanel.GrowVertical = Control.GrowDirection.Begin;
+            // Bottom left, stacked: the card for whoever is picked, and under it the
+            // controls reminder (keys and mouse buttons as pictures). Either can be
+            // hidden and the other settles to the corner.
+            VBoxContainer corner = new VBoxContainer { Name = "BottomLeft", MouseFilter = Control.MouseFilterEnum.Ignore };
+            corner.AddThemeConstantOverride("separation", 6);
+            hud.AddChild(corner);
+            corner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
+            corner.GrowVertical = Control.GrowDirection.Begin;
 
-            _help = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
-            _help.AddThemeFontSizeOverride("font_size", 10);
-            _help.AddThemeColorOverride("font_color", new Color(0.90f, 0.87f, 0.80f, 0.92f));
-            _help.AddThemeConstantOverride("line_spacing", 2);
-            _help.Text = "Left-drag: select   Right-click: move   Ctrl + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
-                + "WASD, arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8, F12: scenario   F9/F10: replay   F11: fullscreen\n"
-                + "Town:  B: build barracks   T: train 25   V: auto-train on/off        F: formation style (fluid / slots)        G: new generated map";
-            _helpPanel.AddChild(_help);
+            _unitCard = new UnitCard { SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+            _unitCard.Build();
+            corner.AddChild(_unitCard);
+
+            _helpPanel = KeyHints.Build();
+            _helpPanel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+            corner.AddChild(_helpPanel);
+
+            // What the player needs telling, top centre: paused, running fast, "replay saved".
+            _status = new Label { Name = "Status", HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            StoneTheme.Dress(_status);
+            _status.AddThemeFontSizeOverride("font_size", 13);
+            _status.AddThemeColorOverride("font_color", StoneTheme.TextGold);
+            _status.AddThemeColorOverride("font_outline_color", new Color(0.06f, 0.05f, 0.04f, 0.9f));
+            _status.AddThemeConstantOverride("outline_size", 4);
+            hud.AddChild(_status);
+            // Below the resource row, which a long line would otherwise run into.
+            _status.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 42);
+            _status.GrowHorizontal = Control.GrowDirection.Both;
 
             // Not focusable, so Space and Enter keep meaning "pause", never "press this".
             Button settingsButton = StoneTheme.IconButton("Icon_PictoIcon_Setting1.png");
@@ -188,15 +230,49 @@ namespace Warhost.View
             ApplySettings();
 
             // The game opens on the main menu, with a battle running behind it.
+            // (Unless it was started to take pictures: see TownShots.)
+            string world = "", shots = "", cardShot = "", ragdollShots = "";
+            foreach (string argument in OS.GetCmdlineUserArgs())
+            {
+                if (argument.StartsWith("--world=")) world = argument.Substring("--world=".Length);
+                if (argument.StartsWith("--town-shots=")) shots = argument.Substring("--town-shots=".Length);
+                if (argument.StartsWith("--card-shot=")) cardShot = argument.Substring("--card-shot=".Length);
+                if (argument.StartsWith("--ragdoll-shots=")) ragdollShots = argument.Substring("--ragdoll-shots=".Length);
+            }
+            if (world.Length > 0 && MapGenerator.TryParseDescriptor(world, out MapGenOptions asked))
+            {
+                _generateStyle = asked.Style;
+                _generateFactions = asked.Factions;
+                _mainMenu.Close();
+                _music.PlayMatchMusic();
+                StartGenerated(asked.Players, asked.Seed);
+                if (shots.Length > 0) TownShots(shots);
+                else if (cardShot.Length > 0) CardShot(cardShot);
+                else if (ragdollShots.Length > 0) RagdollShots(ragdollShots);
+                return;
+            }
             ShowMainMenu();
+
+            // It arrives from the studio card, which ends on black: come up out of black to meet it.
+            CanvasLayer curtainLayer = new CanvasLayer { Name = "Curtain", Layer = 50 };
+            AddChild(curtainLayer);
+            ColorRect curtain = new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore };
+            curtain.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            curtainLayer.AddChild(curtain);
+            Tween rise = CreateTween();
+            rise.TweenInterval(0.15);       // let the first frames settle after loading
+            rise.TweenProperty(curtain, "color:a", 0.0f, 0.7f).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
+            rise.Finished += curtainLayer.QueueFree;
         }
 
         /// <summary>Pushes the non-display settings into the view. Display ones apply themselves.</summary>
         private void ApplySettings()
         {
-            _overlay.Visible = _settings.ShowDebugOverlay;
+            _overlay.Visible = _showDebug;
             _helpPanel.Visible = _settings.ShowKeyHelp;
+            _music.SetVolume(_settings.MusicVolume);
             _soldiers.ShowDeathMarks = _settings.ShowDeathMarks;
+            _ragdolls.ShowDeathMarks = _settings.ShowDeathMarks;
             _blood.Enabled = _settings.Blood;
             _gore.Enabled = _settings.Blood;
             _gore.ShowSettled = _settings.ShowDeathMarks;
@@ -275,6 +351,91 @@ namespace Warhost.View
         }
 
         /// <summary>
+        /// For checking the HUD with soldiers picked: started with
+        /// `-- --world=generated:3:5 --card-shot=FILE`, the game picks every soldier of
+        /// yours, saves a picture and quits.
+        /// </summary>
+        private async void CardShot(string file)
+        {
+            _paused = true;
+            for (int i = 0; i < _sim.HighWater; i++) _picked[i] = _sim.Alive[i] && _sim.Team[i] == _activeTeam;
+            await ToSignal(GetTree().CreateTimer(1.2), SceneTreeTimer.SignalName.Timeout);
+            await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+            GetViewport().GetTexture().GetImage().SavePng(file);
+            GD.Print("Saved ", file);
+            GetTree().Quit();
+        }
+
+        /// <summary>
+        /// For checking the ragdolls without waiting for a battle: started with
+        /// `-- --world=generated:3:5 --ragdoll-shots=FOLDER`, the game stands one ragdoll of
+        /// every soldier model in a row on open ground, knocks them over, saves pictures
+        /// from the first moment (still whole, to see the pieces line up) to at rest, and quits.
+        /// </summary>
+        private async void RagdollShots(string folder)
+        {
+            _hud.Visible = false;
+            _paused = true;
+            TeamState info = _sim.TeamInfo(_activeTeam);
+            Vector3 town = FixView.ToGround(info.TownX, info.TownY);
+            Vector3 middle = new Vector3(_sim.Map.Width * _sim.Map.CellSizeUnits * 0.5f, 0f, _sim.Map.Height * _sim.Map.CellSizeUnits * 0.5f);
+            Vector3 at = town + (middle - town).Normalized() * 60f;
+            _rig.Focus = at;
+            _rig.Distance = 13f;
+            await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
+
+            // Twice over, so the second lot use bodies the first lot have finished with.
+            int models = _soldiers.UnitMeshes.Length;
+            for (int round = 0; round < 2; round++)
+            {
+                // Time all but stopped, so the first picture shows them as they stood.
+                Engine.TimeScale = 0.001;
+                _rig.Distance = 13f;
+                for (int m = 0; m < models; m++)
+                {
+                    Vector3 feet = at + new Vector3((m - (models - 1) * 0.5f) * 1.9f, 0f, round * 2.5f);
+                    _ragdolls.TrySpawn(m, m % 3, feet, new Vector3(0.3f, 0f, -1f), new Vector3(0.35f, 0f, 1f), _rig.Focus, _rig.Distance, 0.5f * (m % 2), 0f, m);
+                }
+                float[] waits = { 0.3f, 0.35f, 0.35f, 0.6f, 4.5f };
+                for (int shot = 0; shot < waits.Length; shot++)
+                {
+                    await ToSignal(GetTree().CreateTimer(waits[shot], true, false, true), SceneTreeTimer.SignalName.Timeout);
+                    await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                    string file = folder.TrimEnd('/') + "/ragdolls_" + round + "_" + shot + ".png";
+                    GetViewport().GetTexture().GetImage().SavePng(file);
+                    GD.Print("Saved ", file);
+                    Engine.TimeScale = 1.0;
+                    if (shot == 0) _rig.Distance = 30f;
+                }
+            }
+            GetTree().Quit();
+        }
+
+        /// <summary>
+        /// For checking how towns look without playing to them: started with
+        /// `-- --world=generated:3:5:forest --town-shots=FOLDER`, the game looks at each
+        /// side's town in turn, saves a picture of each into the folder, and quits.
+        /// </summary>
+        private async void TownShots(string folder)
+        {
+            _hud.Visible = false;
+            _paused = true;
+            for (int team = 0; team < _sim.TeamCount; team++)
+            {
+                TeamState info = _sim.TeamInfo(team);
+                if (!info.HasTown) continue;
+                _rig.Focus = FixView.ToGround(info.TownX, info.TownY);
+                _rig.Distance = 105f;
+                await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
+                await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                string file = folder.TrimEnd('/') + "/town_" + team + "_" + _config.Units[info.UnitType].Name + ".png";
+                GetViewport().GetTexture().GetImage().SavePng(file);
+                GD.Print("Saved ", file);
+            }
+            GetTree().Quit();
+        }
+
+        /// <summary>
         /// Opens the main menu over a battle of its own: a small forest map with the
         /// computer playing every side, the HUD put away and the camera turning slowly.
         /// </summary>
@@ -287,6 +448,7 @@ namespace Warhost.View
             _speed = 1;
             _paused = false;
             _mainMenu.Open();
+            _music.PlayMenuTheme();
         }
 
         private void LeaveMainMenu()
@@ -294,6 +456,7 @@ namespace Warhost.View
             _backdrop = false;
             _hud.Visible = true;
             _mainMenu.Close();
+            _music.PlayMatchMusic();
         }
 
         /// <summary>
@@ -308,7 +471,8 @@ namespace Warhost.View
             ulong seed = chosenSeed ?? (((ulong)GD.Randi() << 16) ^ GD.Randi());
             LoadScenario(_scenarioIndex, null,
                 new MapGenOptions { Players = _generatePlayers, Seed = seed, Style = _generateStyle, Factions = _generateFactions });
-            Notice("New " + (_generateStyle == MapStyle.Forest ? "deep forest" : "map") + " for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
+            Notice((_generateStyle == MapStyle.Forest ? "Deep forest" : "Open country") + ", " + _generatePlayers + " players.  Seed " + seed);
+            if (_showDebug) GD.Print("New " + (_generateStyle == MapStyle.Forest ? "deep forest" : "map") + " for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
                 + "). G makes another. The kind of map and the number of players are set in Settings.");
         }
 
@@ -383,6 +547,10 @@ namespace Warhost.View
             }
 
             _selected = new bool[_config.RegimentCapacity];
+            _pickedIn = new int[_config.RegimentCapacity];
+            _picked = new bool[_sim.Capacity];
+            _groupOf = new byte[_sim.Capacity];
+            _pickedCount = 0;
             _activeTeam = 0;
             _accumulator = 0;
             _tickSamples = 0;
@@ -390,13 +558,16 @@ namespace Warhost.View
             // Scripted scenarios start paused so the setup can be seen first.
             _paused = scenario.Orders.Length > 0 && replay == null;
 
-            _terrain.SetMap(_sim.Map);
+            _terrain.SetMap(_sim);
             _scenery.Build(_sim.Map);
             float mapWidth = _sim.Map.Width * _sim.Map.CellSizeUnits, mapHeight = _sim.Map.Height * _sim.Map.CellSizeUnits;
             _soldiers.Build(_sim.TeamCount, mapWidth, mapHeight);
             _blood.Build(mapWidth, mapHeight);
             _gore.Build(mapWidth, mapHeight);
+            _arrows.Build(mapWidth, mapHeight);
+            _ragdolls.Build(_soldiers.UnitMeshes, mapWidth, mapHeight);
             _buildings.Build(_sim);
+            _battleAudio.Reset(_sim);
             _townPanel.Visible = _sim.TeamInfo(HumanTeam).HasTown;
             _resourceRow.Visible = _townPanel.Visible;
             _overlay.Position = new Vector2(12, _resourceRow.Visible ? 44 : 10);
@@ -450,11 +621,15 @@ namespace Warhost.View
                     _watch.Stop();
                     _tickMs[_tickSamples % _tickMs.Length] = _watch.Elapsed.TotalMilliseconds;
                     _tickSamples++;
+                    ForgetTheDead();
+                    if (!_backdrop) _music.ReportBlows(BlowsInvolving(HumanTeam));
                     _soldiers.CollectBlood(_sim);
-                    _soldiers.CollectDeaths(_sim);
+                    _soldiers.CollectDeaths(_sim, _rig.Focus, _rig.Distance);
                     _blood.Collect(_sim, _rig.Distance);
                     _gore.CollectDeaths(_sim, _rig.Distance);
+                    _arrows.Collect(_sim);
                     AddCombatCameraShake();
+                    _battleAudio.CollectCombat(_sim, _rig.Focus, _rig.Distance, _backdrop);
                     _recorder.AfterTick(_sim);
                     if (_checker != null && _playing != null)
                     {
@@ -481,21 +656,21 @@ namespace Warhost.View
 
             float alpha = _paused ? 1f : (float)(_accumulator / tickSeconds);
             double animDelta = running ? delta * _speed : 0.0;
-            _soldiers.Render(_sim, Mathf.Clamp(alpha, 0f, 1f), animDelta, _selected);
-            if (animDelta > 0.0) _gore.Step((float)animDelta, _blood);
+            _soldiers.Render(_sim, Mathf.Clamp(alpha, 0f, 1f), animDelta, _picked);
+            if (animDelta > 0.0)
+            {
+                _gore.Step((float)animDelta, _blood);
+                _arrows.Step(_sim, (float)animDelta);
+            }
 
             _regimentLayer.DragActive = _dragging;
             if (_dragging) _regimentLayer.DragRect = DragRectScreen();
             _regimentLayer.QueueRedraw();
 
             _buildings.Refresh(_sim);
-            // A regiment that has been wiped out is no longer selected (its number may be reused).
-            var current = _sim.Regiments;
-            for (int r = 0; r < _selected.Length; r++)
-            {
-                if (_selected[r] && (r >= current.Length || !current[r].Alive || current[r].Team != _activeTeam)) _selected[r] = false;
-            }
+            TallySelection();
             UpdateTownPanel();
+            _battleAudio.UpdateFrame(_sim, delta, running, _backdrop, _rig.Focus, _rig.Distance, HumanTeam);
 
             if (_noticeSeconds > 0) _noticeSeconds -= delta;
             UpdateOverlay();
@@ -512,8 +687,7 @@ namespace Warhost.View
             }
             double average = n > 0 ? sum / n : 0;
 
-            int selectedCount = 0;
-            for (int r = 0; r < _sim.RegimentCount; r++) if (_selected[r]) selectedCount++;
+            int selectedCount;
 
             var text = new System.Text.StringBuilder(400);
             if (_generated != null) text.Append("Generated map  ").Append(_sim.ScenarioName).Append("  seed ").Append(_generated.Seed);
@@ -528,7 +702,8 @@ namespace Warhost.View
             text.Append("total ").Append(_sim.TotalAlive).Append("   fallen ").Append(_soldiers.BodyCount).Append('\n');
             text.Append("tick ").Append(_sim.CurrentTick).Append("   hash ").Append(_sim.LastHash.ToString("X16"))
                 .Append(" @ tick ").Append(_sim.LastHashTick).Append('\n');
-            text.Append("commanding ").Append(_teamLabel[_activeTeam]).Append(" (").Append(TeamColors.Name[_activeTeam].ToLowerInvariant()).Append(")   selected ").Append(selectedCount).Append(" regiment");
+            selectedCount = _pickedCount;
+            text.Append("commanding ").Append(_teamLabel[_activeTeam]).Append(" (").Append(TeamColors.Name[_activeTeam].ToLowerInvariant()).Append(")   selected ").Append(selectedCount).Append(" soldier");
             if (selectedCount != 1) text.Append('s');
             AppendSelectedStats(text);
             if (_scenarioDescription.Length > 0) text.Append('\n').Append(_scenarioDescription);
@@ -539,8 +714,151 @@ namespace Warhost.View
                 else text.Append(_checker.Matched).Append(" of ").Append(_playing.CheckTicks.Length).Append(" checks match the recording")
                     .Append(_checker.Complete ? ": identical" : "");
             }
-            if (_noticeSeconds > 0) text.Append("\n").Append(_notice);
-            _overlay.Text = text.ToString();
+            text.Append("\n\nTest keys:  F1-F8, F12 scenario   R restart   G new map   Tab switch side   F formation style   F9 save replay   F10 play replay   F11 fullscreen   PrtSc screenshot   ` this read-out");
+            if (_overlay.Visible) _overlay.Text = text.ToString();
+
+            // For the player: one or two short lines, only when there is something to say.
+            string status = _paused ? "Paused" : _speed != 1 ? "Speed x" + _speed : "";
+            if (_playing != null) status += (status.Length > 0 ? "   " : "") + "Replay";
+            if (_noticeSeconds > 0) status += (status.Length > 0 ? "\n" : "") + _notice;
+            if (_status.Text != status) _status.Text = status;
+        }
+
+        /// <summary>How many of this tick's blows were landed by, or on, one side's soldiers.</summary>
+        private int BlowsInvolving(int side)
+        {
+            var attackers = _sim.HitAttacker; var victims = _sim.HitVictim; var team = _sim.Team;
+            int count = 0;
+            for (int h = 0; h < _sim.HitCount; h++)
+            {
+                int a = attackers[h], v = victims[h];
+                if ((a >= 0 && a < team.Length && team[a] == side) || (v >= 0 && v < team.Length && team[v] == side)) count++;
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// A soldier who has died is no longer picked or in a control group. Called after
+        /// every tick, before anything else looks at the tick's dead: the same row may be
+        /// a new recruit a moment later.
+        /// </summary>
+        private void ForgetTheDead()
+        {
+            var rows = _sim.DeathIndex;
+            for (int d = 0; d < _sim.DeathCount; d++)
+            {
+                int i = rows[d];
+                if (i < 0 || i >= _picked.Length) continue;
+                _picked[i] = false;
+                _groupOf[i] = 0;
+            }
+        }
+
+        /// <summary>Counts who is picked, and works out which regiments are picked whole.</summary>
+        private void TallySelection()
+        {
+            System.Array.Clear(_pickedIn, 0, _pickedIn.Length);
+            _pickedCount = 0;
+            _pickedHp = 0;
+            _pickedUnit = -1;
+            _pickedGroups = 0;
+            _pickedKinds = 0;
+            if (_pickedByUnit.Length != _config.Units.Length) _pickedByUnit = new int[_config.Units.Length];
+            System.Array.Clear(_pickedByUnit, 0, _pickedByUnit.Length);
+            long maxHp = 0;
+            var alive = _sim.Alive; var team = _sim.Team; var regiment = _sim.RegimentOf;
+            var hp = _sim.Hp; var unitType = _sim.UnitType;
+            for (int i = 0; i < _sim.HighWater; i++)
+            {
+                if (!_picked[i]) continue;
+                if (!alive[i] || team[i] != _activeTeam) { _picked[i] = false; continue; }
+                if (_pickedIn[regiment[i]]++ == 0) _pickedGroups++;
+                _pickedCount++;
+                _pickedHp += hp[i];
+                int kind = unitType[i];
+                if (kind < _pickedByUnit.Length)
+                {
+                    if (_pickedByUnit[kind]++ == 0) _pickedKinds++;
+                    maxHp += _config.Units[kind].MaxHp;
+                }
+            }
+            // The card describes the kind there is most of among those picked.
+            for (int kind = 0; kind < _pickedByUnit.Length; kind++)
+            {
+                if (_pickedByUnit[kind] > 0 && (_pickedUnit < 0 || _pickedByUnit[kind] > _pickedByUnit[_pickedUnit])) _pickedUnit = kind;
+            }
+
+            // The card: what is picked, and how much health it has left of what it could have.
+            if (_pickedCount > 0 && _pickedUnit >= 0 && _pickedUnit < _config.Units.Length)
+            {
+                UnitStats unit = _config.Units[_pickedUnit];
+                float health = maxHp > 0 ? (float)_pickedHp / maxHp : 1f;
+                _unitCard.Show(unit, TeamColors.Body[_activeTeam], _pickedCount, _pickedGroups, _pickedKinds, health, _config.TickRate);
+            }
+            else
+            {
+                _unitCard.Clear();
+            }
+            var regiments = _sim.Regiments;
+            for (int r = 0; r < _selected.Length; r++)
+            {
+                _selected[r] = r < regiments.Length && regiments[r].Alive && _pickedIn[r] > 0
+                    && _pickedIn[r] >= regiments[r].Count + regiments[r].EnRoute;
+            }
+        }
+
+        private void ClearPicked()
+        {
+            System.Array.Clear(_picked, 0, _picked.Length);
+        }
+
+        /// <summary>The picked soldiers, as an order carries them.</summary>
+        private int[] PickedSoldiers()
+        {
+            int[] list = new int[_pickedCount];
+            int n = 0;
+            var alive = _sim.Alive; var team = _sim.Team;
+            for (int i = 0; i < _sim.HighWater && n < list.Length; i++)
+            {
+                if (_picked[i] && alive[i] && team[i] == _activeTeam) list[n++] = i;
+            }
+            if (n != list.Length) System.Array.Resize(ref list, n);
+            return list;
+        }
+
+        /// <summary>Ctrl + number: the picked soldiers become that control group. They leave any other.</summary>
+        private void SetControlGroup(int number)
+        {
+            if (_pickedCount == 0) return;
+            for (int i = 0; i < _groupOf.Length; i++)
+            {
+                if (_groupOf[i] == number) _groupOf[i] = 0;
+                if (i < _picked.Length && _picked[i]) _groupOf[i] = (byte)number;
+            }
+            Notice("Group " + number + ": " + _pickedCount + " soldiers");
+        }
+
+        /// <summary>A number: pick that control group. With Shift, add it to what is picked. Twice quickly, look at it.</summary>
+        private void RecallControlGroup(int number, bool add)
+        {
+            ulong now = Time.GetTicksMsec();
+            bool twice = number == _lastGroupKey && now - _lastGroupKeyMs < 400;
+            _lastGroupKey = number;
+            _lastGroupKeyMs = now;
+
+            if (!add) ClearPicked();
+            var alive = _sim.Alive; var team = _sim.Team;
+            var posX = _sim.PosX; var posY = _sim.PosY;
+            Vector3 sum = Vector3.Zero;
+            int n = 0;
+            for (int i = 0; i < _sim.HighWater; i++)
+            {
+                if (_groupOf[i] != number || !alive[i] || team[i] != _activeTeam) continue;
+                _picked[i] = true;
+                sum += FixView.ToGround(posX[i], posY[i]);
+                n++;
+            }
+            if (twice && n > 0) _rig.Focus = sum / n;
         }
 
         /// <summary>The five stats of the first selected regiment's unit type.</summary>
@@ -549,7 +867,7 @@ namespace Warhost.View
             var regiments = _sim.Regiments;
             for (int r = 0; r < regiments.Length; r++)
             {
-                if (!_selected[r] || !regiments[r].Alive) continue;
+                if (_pickedIn[r] == 0 || !regiments[r].Alive) continue;
                 UnitStats unit = _config.Units[regiments[r].UnitType];
                 float swingsPerSecond = (float)_config.TickRate / unit.CooldownTicks;
                 float speed = FixView.ToFloat(unit.SpeedPerTick) * _config.TickRate;
@@ -588,6 +906,14 @@ namespace Warhost.View
             // These work whether or not the menu is open.
             if (@event is InputEventKey hotkey && hotkey.Pressed && !hotkey.Echo)
             {
+                if (hotkey.Keycode == Key.Quoteleft)
+                {
+                    // The developer read-out: timings, hashes, and the test keys.
+                    _showDebug = !_showDebug;
+                    _overlay.Visible = _showDebug;
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
                 if (hotkey.Keycode == Key.Print)
                 {
                     // Saves exactly what is on screen, menu and all, at full size.
@@ -607,6 +933,16 @@ namespace Warhost.View
                 if (hotkey.Keycode == Key.F11 || (hotkey.Keycode == Key.Enter && hotkey.AltPressed))
                 {
                     ToggleFullscreen();
+                    GetViewport().SetInputAsHandled();
+                    return;
+                }
+                if (hotkey.Keycode == Key.K)
+                {
+                    if (_mainMenu.IsOpen) LeaveMainMenu();
+                    if (_menu.IsOpen) _menu.Close();
+                    LoadScenario(ScenarioFiles.Length - 1);
+                    _paused = false;
+                    Notice("Archers & Spear-throwers Demo! Press R to replay, Space to pause.");
                     GetViewport().SetInputAsHandled();
                     return;
                 }
@@ -635,7 +971,8 @@ namespace Warhost.View
                         }
                         break;
                     case MouseButton.Right:
-                        if (button.Pressed) OrderMove(button.Position, button.CtrlPressed);
+                        // Ctrl: attack-move. Shift: do it after what they are already doing.
+                        if (button.Pressed) OrderMove(button.Position, button.CtrlPressed, button.ShiftPressed);
                         break;
                     case MouseButton.Middle:
                         _panning = button.Pressed;
@@ -663,13 +1000,19 @@ namespace Warhost.View
             {
                 switch (key.Keycode)
                 {
-                    case Key.Key1: OrderFormation(Formation.Wide); break;
-                    case Key.Key2: OrderFormation(Formation.Deep); break;
-                    case Key.Key3: OrderFormation(Formation.Wedge); break;
+                    case Key.Key1: case Key.Key2: case Key.Key3: case Key.Key4: case Key.Key5:
+                    case Key.Key6: case Key.Key7: case Key.Key8: case Key.Key9:
+                    {
+                        // Control groups, as in every strategy game: Ctrl + number sets, number recalls.
+                        int number = (int)key.Keycode - (int)Key.Key0;
+                        if (key.CtrlPressed) SetControlGroup(number);
+                        else RecallControlGroup(number, key.ShiftPressed);
+                        break;
+                    }
                     case Key.H: OrderHold(); break;
                     case Key.Tab:
                         _activeTeam = (_activeTeam + 1) % _sim.TeamCount;
-                        System.Array.Clear(_selected, 0, _selected.Length);
+                        ClearPicked();
                         break;
                     case Key.Space: _paused = !_paused; break;
                     case Key.R: Restart(); break;
@@ -684,7 +1027,7 @@ namespace Warhost.View
                     case Key.F6: LoadScenario(5); break;
                     case Key.F7: LoadScenario(6); break;
                     case Key.F8: LoadScenario(7); break;
-                    case Key.F12: LoadScenario(ScenarioFiles.Length - 1); break;
+                    case Key.F12: LoadScenario(ScenarioFiles.Length - 2); break;
                     case Key.F:
                         // Flip how formations behave and start the scenario again, to compare the two.
                         _config.FormationStyle = _config.FormationStyle == FormationStyle.Fluid ? FormationStyle.Slots : FormationStyle.Fluid;
@@ -694,6 +1037,7 @@ namespace Warhost.View
                         break;
                     case Key.B: OrderBuildBarracks(); break;
                     case Key.T: OrderTrain(); break;
+                    case Key.Y: OrderTrainArchers(); break;
                     case Key.V: OrderToggleAutoTrain(); break;
                     case Key.F9: SaveReplay(); break;
                     case Key.F10: PlayLastReplay(); break;
@@ -707,32 +1051,40 @@ namespace Warhost.View
             return new Rect2(min, max - min);
         }
 
-        /// <summary>Selects every friendly regiment with a soldier inside the box on screen.</summary>
+        /// <summary>Picks every one of your soldiers inside the box on screen.</summary>
         private void SelectInBox(Rect2 box, bool add)
         {
-            if (!add) System.Array.Clear(_selected, 0, _selected.Length);
+            if (!add) ClearPicked();
             Camera3D camera = _rig.Camera;
-            var alive = _sim.Alive; var team = _sim.Team; var regiment = _sim.RegimentOf;
+            var alive = _sim.Alive; var team = _sim.Team;
             var posX = _sim.PosX; var posY = _sim.PosY;
             for (int i = 0; i < _sim.HighWater; i++)
             {
-                if (!alive[i] || team[i] != _activeTeam || _selected[regiment[i]]) continue;
+                if (!alive[i] || team[i] != _activeTeam || _picked[i]) continue;
                 Vector3 chest = FixView.ToGround(posX[i], posY[i], 0.8f);
                 if (camera.IsPositionBehind(chest)) continue;
-                if (box.HasPoint(camera.UnprojectPosition(chest))) _selected[regiment[i]] = true;
+                if (box.HasPoint(camera.UnprojectPosition(chest))) _picked[i] = true;
             }
         }
 
-        /// <summary>Selects the regiment of the friendly soldier nearest the clicked spot.</summary>
+        /// <summary>
+        /// A click picks the one soldier of yours nearest the spot. A second click in the
+        /// same place straight after picks everyone in that soldier's group.
+        /// </summary>
         private void SelectAt(Vector2 screen, bool add)
         {
-            if (!add) System.Array.Clear(_selected, 0, _selected.Length);
+            ulong now = Time.GetTicksMsec();
+            bool twice = now - _lastClickMs < 350 && screen.DistanceTo(_lastClickScreen) < 8f;
+            _lastClickMs = now;
+            _lastClickScreen = screen;
+
+            if (!add) ClearPicked();
             if (!_rig.ScreenToGround(screen, out Vector3 ground)) return;
 
             float pick = Mathf.Max(1.5f, _rig.Distance * 0.02f);
             float best = pick * pick;
             int found = -1;
-            var alive = _sim.Alive; var team = _sim.Team;
+            var alive = _sim.Alive; var team = _sim.Team; var regiment = _sim.RegimentOf;
             var posX = _sim.PosX; var posY = _sim.PosY;
             for (int i = 0; i < _sim.HighWater; i++)
             {
@@ -741,10 +1093,19 @@ namespace Warhost.View
                 if (d < best)
                 {
                     best = d;
-                    found = _sim.RegimentOf[i];
+                    found = i;
                 }
             }
-            if (found >= 0) _selected[found] = true;
+            if (found < 0) return;
+            _picked[found] = true;
+            if (twice)
+            {
+                int group = regiment[found];
+                for (int i = 0; i < _sim.HighWater; i++)
+                {
+                    if (alive[i] && team[i] == _activeTeam && regiment[i] == group) _picked[i] = true;
+                }
+            }
         }
 
         // ---- orders: the only place the view talks back to the sim ---------------------------------
@@ -801,6 +1162,7 @@ namespace Warhost.View
             column.AddChild(row);
             _buildButton = TownButton(row, OrderBuildBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
             _trainButton = TownButton(row, OrderTrain, StoneTheme.ButtonTint.Green, confirm: true);
+            _trainArchersButton = TownButton(row, OrderTrainArchers, StoneTheme.ButtonTint.Blue, confirm: true);
             _autoButton = TownButton(row, OrderToggleAutoTrain, StoneTheme.ButtonTint.Stone, confirm: false);
 
             HBoxContainer second = new HBoxContainer();
@@ -922,7 +1284,7 @@ namespace Warhost.View
                 if (b.Team != team || b.Kind != BuildingKind.Barracks || !b.Alive) continue;
                 barracks++;
                 if (b.Working) working++;
-                queued += b.Queued;
+                queued += b.Queued + b.QueuedArchers;
                 auto |= b.AutoTrain;
             }
             int mines = 0;
@@ -945,6 +1307,8 @@ namespace Warhost.View
             _buildButton.Disabled = !canAct || gold < _config.BarracksCost || _sim.FreePlots(team) == 0;
             _trainButton.Text = "Train " + TrainBatch + "  " + (TrainBatch * _config.SoldierCost) + "  [T]";
             _trainButton.Disabled = !canAct || working == 0 || gold < _config.SoldierCost;
+            _trainArchersButton.Text = "Archers " + TrainBatch + "  " + (TrainBatch * _config.SoldierCost) + "  [Y]";
+            _trainArchersButton.Disabled = !canAct || working == 0 || gold < _config.SoldierCost;
             _autoButton.Text = "Keep training: " + (auto ? "on" : "off") + "  [V]";
             _autoButton.Disabled = !canAct || barracks == 0;
             if (auto != _autoButtonStyledOn)
@@ -953,8 +1317,7 @@ namespace Warhost.View
                 StoneTheme.ApplyButtonTint(_autoButton, auto ? StoneTheme.ButtonTint.Green : StoneTheme.ButtonTint.Stone);
             }
 
-            bool anySelected = false;
-            for (int r = 0; r < _sim.RegimentCount; r++) anySelected |= _selected[r];
+            bool anySelected = _pickedCount > 0;
             _rallyButton.Disabled = !canAct || barracks == 0 || !anySelected;
             _homeButton.Disabled = !canAct || barracks == 0;
 
@@ -982,6 +1345,10 @@ namespace Warhost.View
         private void OrderBuildBarracks()
         {
             if (!_sim.TeamInfo(_activeTeam).HasTown) return;
+            if (_playing == null && _sim.Gold(_activeTeam) >= _config.BarracksCost && _sim.FreePlots(_activeTeam) > 0)
+            {
+                _battleAudio.PlayBuildBarracks();
+            }
             Send(Command.Build(0, 0, 0, BuildingKind.Barracks));
         }
 
@@ -994,9 +1361,23 @@ namespace Warhost.View
             {
                 Building b = buildings[id];
                 if (b.Team != _activeTeam || b.Kind != BuildingKind.Barracks || !b.Working) continue;
-                if (best < 0 || b.Queued < buildings[best].Queued) best = id;
+                if (best < 0 || b.Queued + b.QueuedArchers < buildings[best].Queued + buildings[best].QueuedArchers) best = id;
             }
             if (best >= 0) Send(Command.ToBarracks(0, 0, 0, CommandType.Train, best, TrainBatch));
+        }
+
+        /// <summary>Queues a batch of ranged archers at whichever of your barracks has the shortest queue.</summary>
+        private void OrderTrainArchers()
+        {
+            int best = -1;
+            var buildings = _sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (b.Team != _activeTeam || b.Kind != BuildingKind.Barracks || !b.Working) continue;
+                if (best < 0 || b.Queued + b.QueuedArchers < buildings[best].Queued + buildings[best].QueuedArchers) best = id;
+            }
+            if (best >= 0) Send(Command.ToBarracks(0, 0, 0, CommandType.TrainArchers, best, TrainBatch));
         }
 
         private void OrderToggleAutoTrain()
@@ -1012,12 +1393,13 @@ namespace Warhost.View
 
         private void OrderRallyToSelected()
         {
+            // Recruits go to the group most of the picked soldiers are in.
+            int most = -1;
             for (int r = 0; r < _sim.RegimentCount; r++)
             {
-                if (!_selected[r]) continue;
-                ToEveryBarracks(CommandType.Rally, r);
-                return;
+                if (_pickedIn[r] > 0 && (most < 0 || _pickedIn[r] > _pickedIn[most])) most = r;
             }
+            if (most >= 0) ToEveryBarracks(CommandType.Rally, most);
         }
 
         private void OrderRallyHome()
@@ -1115,49 +1497,31 @@ namespace Warhost.View
             _sim.Enqueue(command);
         }
 
-        private void OrderMove(Vector2 screen, bool attack)
+        /// <summary>
+        /// Sends the picked soldiers to a spot. Whatever groups they were in, they are one
+        /// group from now on: the sim gathers them (see Simulation.Regroup).
+        /// </summary>
+        private void OrderMove(Vector2 screen, bool attack, bool queued = false)
         {
             if (!_rig.ScreenToGround(screen, out Vector3 ground)) return;      // clicked the sky
-
-            // Regiments keep their positions relative to each other, so a group ordered
-            // to one spot arrives side by side instead of in a heap.
-            var regiments = _sim.Regiments;
-            Vector3 centre = Vector3.Zero;
-            int count = 0;
-            for (int r = 0; r < regiments.Length; r++)
+            if (_pickedCount == 0) return;
+            // Ground X and Z are the sim's x and y.
+            Command order = Command.ToSoldiers(0, 0, 0, attack ? CommandType.AttackMove : CommandType.Move, PickedSoldiers(),
+                FixView.ToFix(ground.X), FixView.ToFix(ground.Z));
+            order.Queued = queued;
+            Send(order);
+            if (_playing == null)
             {
-                if (!_selected[r] || !regiments[r].Alive) continue;
-                centre += FixView.ToGround(regiments[r].CentroidX, regiments[r].CentroidY);
-                count++;
-            }
-            if (count == 0) return;
-            centre /= count;
-
-            for (int r = 0; r < regiments.Length; r++)
-            {
-                if (!_selected[r] || !regiments[r].Alive) continue;
-                Vector3 target = ground + FixView.ToGround(regiments[r].CentroidX, regiments[r].CentroidY) - centre;
-                // Ground X and Z are the sim's x and y.
-                Send(Command.Move(0, 0, 0, r, FixView.ToFix(target.X), FixView.ToFix(target.Z), attack));
-            }
-        }
-
-        private void OrderFormation(Formation formation)
-        {
-            var regiments = _sim.Regiments;
-            for (int r = 0; r < regiments.Length; r++)
-            {
-                if (_selected[r] && regiments[r].Alive) Send(Command.SetFormation(0, 0, 0, r, formation));
+                if (attack) _battleAudio.PlayOrderAttack();
+                else _battleAudio.PlayOrderMove();
             }
         }
 
         private void OrderHold()
         {
-            var regiments = _sim.Regiments;
-            for (int r = 0; r < regiments.Length; r++)
-            {
-                if (_selected[r] && regiments[r].Alive) Send(Command.Hold(0, 0, 0, r));
-            }
+            if (_pickedCount == 0) return;
+            Send(Command.ToSoldiers(0, 0, 0, CommandType.Hold, PickedSoldiers(), Fix.Zero, Fix.Zero));
+            if (_playing == null) _battleAudio.PlayFormationChange();
         }
     }
 }

@@ -45,6 +45,8 @@ namespace Warhost.Sim
 
         // ---- per-tick scratch (never read across ticks, not hashed) ---------------------
         private readonly int[] _ordinal;        // position in the regiment's index order
+        private readonly bool[] _regroupMark;   // scratch for Regroup: this soldier is one of those picked
+        private readonly int[] _regroupCount;   // scratch for Regroup: how many picked from each regiment
         private readonly int[] _newVelX, _newVelY, _pushX, _pushY, _newFaceX, _newFaceY;
         private readonly int[] _contactTarget, _contactDist;
         private readonly int[] _buildingTarget;    // enemy building within reach, or -1
@@ -81,6 +83,10 @@ namespace Warhost.Sim
         private readonly int[] _hitAttacker, _hitVictim, _deathIndex;
         private readonly int[] _lastHitFromX, _lastHitFromY;
         private int _hitCount;
+        // Ranged arrow/spear shots fired this tick (output only, for view projectile trails; not hashed).
+        private readonly int[] _shotFromX, _shotFromY, _shotToX, _shotToY, _shotTarget;
+        private readonly byte[] _shotTeam, _shotUnit;
+        private int _shotCount;
 
         // ---- precomputed per unit type ----------------------------------------------------
         private readonly int[] _unitSpeed;
@@ -125,6 +131,8 @@ namespace Warhost.Sim
             _target = new int[n];
             _free = new int[n];
             _ordinal = new int[n];
+            _regroupMark = new bool[n];
+            _regroupCount = new int[config.RegimentCapacity];
             _newVelX = new int[n]; _newVelY = new int[n];
             _pushX = new int[n]; _pushY = new int[n];
             _newFaceX = new int[n]; _newFaceY = new int[n];
@@ -139,6 +147,9 @@ namespace Warhost.Sim
             _hitUnit = new byte[n];
             _hitAttacker = new int[n]; _hitVictim = new int[n]; _deathIndex = new int[n];
             _lastHitFromX = new int[n]; _lastHitFromY = new int[n];
+            _shotFromX = new int[n]; _shotFromY = new int[n];
+            _shotToX = new int[n]; _shotToY = new int[n]; _shotTarget = new int[n];
+            _shotTeam = new byte[n]; _shotUnit = new byte[n];
 
             _regs = new Regiment[config.RegimentCapacity];
             InitPaths();
@@ -256,6 +267,17 @@ namespace Warhost.Sim
         public ReadOnlySpan<int> HitFromX { get { return _hitFromX; } }
         public ReadOnlySpan<int> HitFromY { get { return _hitFromY; } }
 
+        /// <summary>Ranged arrows fired this tick. Output-only, cleared each tick.</summary>
+        public int ShotCount { get { return _shotCount; } }
+        public ReadOnlySpan<int> ShotFromX { get { return _shotFromX; } }
+        public ReadOnlySpan<int> ShotFromY { get { return _shotFromY; } }
+        public ReadOnlySpan<int> ShotToX { get { return _shotToX; } }
+        public ReadOnlySpan<int> ShotToY { get { return _shotToY; } }
+        public ReadOnlySpan<byte> ShotTeam { get { return _shotTeam; } }
+        public ReadOnlySpan<byte> ShotUnit { get { return _shotUnit; } }
+        /// <summary>Soldier index targeted by each shot, or -1 for a building.</summary>
+        public ReadOnlySpan<int> ShotTarget { get { return _shotTarget; } }
+
         public int AliveCount(int team)
         {
             return team >= 0 && team < MaxTeams ? _teamAlive[team] : 0;
@@ -304,6 +326,7 @@ namespace Warhost.Sim
             _tick++;
             _deathCount = 0;
             _hitCount = 0;
+            _shotCount = 0;
 
             ITickObserver? observer = Observer;
             ApplyCommands();
@@ -370,6 +393,15 @@ namespace Warhost.Sim
                 ApplyEconomyCommand(ref c);
                 return;
             }
+            if (c.Soldiers != null)
+            {
+                // An order to soldiers picked by hand: gather them into one group first,
+                // then the order is an ordinary one to that group.
+                if (c.Type != CommandType.Move && c.Type != CommandType.AttackMove && c.Type != CommandType.Hold) return;
+                int group = Regroup(c.Player, c.Soldiers);
+                if (group < 0) return;
+                c.Regiment = (short)group;
+            }
             if (c.Regiment < 0 || c.Regiment >= _regCount) return;
             ref Regiment reg = ref _regs[c.Regiment];
             if (!reg.Alive) return;
@@ -380,33 +412,21 @@ namespace Warhost.Sim
                 case CommandType.Move:
                 case CommandType.AttackMove:
                 {
-                    int radius = Config.SoldierRadius;
-                    int x = Clamp(c.X, radius, Map.WidthRaw - radius);
-                    int y = Clamp(c.Y, radius, Map.HeightRaw - radius);
-                    int cx = x >> Map.CellShift, cy = y >> Map.CellShift;
-                    int cell = cy * Map.Width + cx;
-                    if (Map.IsBlockedIndex(cell))
+                    bool attack = c.Type == CommandType.AttackMove;
+                    // "Do this next": if it is busy, the order waits its turn. If it is
+                    // standing idle, next is now.
+                    bool busy = !reg.Arrived || reg.QueueCount > 0;
+                    if (c.Queued && busy)
                     {
-                        // Ordered onto a wall: go to the nearest open cell instead.
-                        cell = Map.NearestOpenCell(cx, cy);
-                        if (cell < 0) return;
-                        x = Map.CellCenter(cell % Map.Width);
-                        y = Map.CellCenter(cell / Map.Width);
+                        QueueOrder(c.Regiment, c.X, c.Y, attack);
+                        break;
                     }
-                    reg.TargetX = x;
-                    reg.TargetY = y;
-                    reg.TargetCell = cell;
-                    reg.GoalX = x;
-                    reg.GoalY = y;
-                    reg.Pursuing = false;
-                    reg.Arrived = false;
-                    reg.WayCount = 0;           // a new route is worked out when it next moves
-                    reg.WayIndex = 0;
-                    reg.WaitTicks = 0;
-                    reg.Mode = c.Type == CommandType.AttackMove ? RegimentMode.AttackMove : RegimentMode.Move;
+                    reg.QueueCount = 0;         // a plain order replaces everything it was going to do
+                    SendTo(ref reg, c.X, c.Y, attack);
                     break;
                 }
                 case CommandType.Hold:
+                    reg.QueueCount = 0;
                     reg.TargetX = reg.AnchorX;
                     reg.TargetY = reg.AnchorY;
                     reg.TargetCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
@@ -518,11 +538,12 @@ namespace Warhost.Sim
             return id;
         }
 
-        /// <summary>Puts one fresh soldier of the regiment's kind at a point. Returns its index.</summary>
-        private int AddSoldier(int regiment, int x, int y)
+        /// <summary>Puts one fresh soldier of the regiment's kind (or an explicit unit type) at a point. Returns its index.</summary>
+        private int AddSoldier(int regiment, int x, int y, int unitTypeOverride = -1)
         {
             ref Regiment reg = ref _regs[regiment];
-            UnitStats stats = Config.Units[reg.UnitType];
+            byte unitType = unitTypeOverride >= 0 ? (byte)unitTypeOverride : reg.UnitType;
+            UnitStats stats = Config.Units[unitType];
             int i = AllocateSoldier();
             _posX[i] = x; _posY[i] = y;
             _prevX[i] = x; _prevY[i] = y;
@@ -532,7 +553,7 @@ namespace Warhost.Sim
             // Stagger the first swing so a whole line does not strike on the same tick.
             _attackCooldown[i] = _rng.NextInt(stats.CooldownTicks);
             _team[i] = reg.Team;
-            _unitType[i] = reg.UnitType;
+            _unitType[i] = unitType;
             _regiment[i] = (short)regiment;
             _target[i] = -1;
             _enRoute[i] = false;
@@ -547,6 +568,86 @@ namespace Warhost.Sim
             if (_freeCount > 0) return _free[--_freeCount];
             if (_highWater >= _capacity) throw new InvalidOperationException("soldier capacity exceeded");
             return _highWater++;
+        }
+
+        /// <summary>
+        /// Gathers a player's hand-picked soldiers into one group and returns it, or -1.
+        ///
+        /// If one of the regiments they come from is wholly among them, that regiment is
+        /// kept and the others join it (so selecting two whole groups and ordering them
+        /// merges the two). Otherwise they leave their regiments and form a new one, a
+        /// loose mob standing where they are. A regiment left with nobody is struck off
+        /// in the ordinary way on the next count. Soldiers in the list that are dead, or
+        /// not this player's, are passed over; a row can have been handed to someone else
+        /// between the click and the order.
+        /// </summary>
+        private int Regroup(byte team, int[] soldiers)
+        {
+            for (int r = 0; r < _regCount; r++) _regroupCount[r] = 0;
+
+            // Mark who is really coming, and count them by the regiment they are in now.
+            int coming = 0, firstSoldier = -1;
+            long sumX = 0, sumY = 0;
+            for (int k = 0; k < soldiers.Length; k++)
+            {
+                int i = soldiers[k];
+                if (i < 0 || i >= _highWater || !_alive[i] || _team[i] != team || _regroupMark[i]) continue;
+                _regroupMark[i] = true;
+                _regroupCount[_regiment[i]]++;
+                sumX += _posX[i];
+                sumY += _posY[i];
+                if (firstSoldier < 0 || i < firstSoldier) firstSoldier = i;
+                coming++;
+            }
+            if (coming == 0) return -1;
+
+            // A regiment all of whose soldiers are coming: the biggest such is kept (lowest number on a tie).
+            int keep = -1;
+            for (int r = 0; r < _regCount; r++)
+            {
+                ref Regiment reg = ref _regs[r];
+                if (!reg.Alive || reg.Team != team || _regroupCount[r] == 0) continue;
+                if (_regroupCount[r] != reg.Count + reg.EnRoute) continue;
+                if (keep < 0 || _regroupCount[r] > _regroupCount[keep]) keep = r;
+            }
+
+            if (keep < 0)
+            {
+                int cx = (int)(sumX / coming), cy = (int)(sumY / coming);
+                // Not on a wall: a crowd's middle can fall inside one.
+                int cell = Map.CellIndexOf(cx, cy);
+                if (Map.IsBlockedIndex(cell))
+                {
+                    cell = Map.NearestOpenCell(cx >> Map.CellShift, cy >> Map.CellShift);
+                    if (cell >= 0)
+                    {
+                        cx = Map.CellCenter(cell % Map.Width);
+                        cy = Map.CellCenter(cell / Map.Width);
+                    }
+                }
+                ref Regiment from = ref _regs[_regiment[firstSoldier]];
+                keep = CreateRegiment(team, _unitType[firstSoldier], cx, cy, from.FaceX, from.FaceY, Formation.Mob, RegimentMode.Hold);
+            }
+
+            for (int k = 0; k < soldiers.Length; k++)
+            {
+                int i = soldiers[k];
+                if (i < 0 || i >= _highWater || !_regroupMark[i]) continue;
+                _regroupMark[i] = false;
+                if (keep >= 0)
+                {
+                    _regiment[i] = (short)keep;
+                    _enRoute[i] = false;        // a reinforcement picked up on its way is simply in the new group
+                }
+            }
+            if (keep >= 0)
+            {
+                // The counts are stale until the next tick's tally: set the one that
+                // matters now, so the order that follows sees a regiment with soldiers in it.
+                _regs[keep].Count = coming;
+                _regs[keep].EnRoute = 0;
+            }
+            return keep;
         }
 
         private void Kill(int i)
@@ -611,6 +712,13 @@ namespace Warhost.Sim
                 h = HashInt(h, reg.GoalX);
                 h = HashInt(h, reg.GoalY);
                 h = HashInt(h, reg.Pursuing ? 1 : 0);
+                h = HashInt(h, reg.QueueCount);
+                for (int q = 0; q < reg.QueueCount; q++)
+                {
+                    h = HashInt(h, _queueX[r * MaxQueued + q]);
+                    h = HashInt(h, _queueY[r * MaxQueued + q]);
+                    h = HashInt(h, _queueAttack[r * MaxQueued + q] ? 1 : 0);
+                }
                 for (int w = reg.WayIndex; w < reg.WayCount; w++)
                 {
                     h = HashInt(h, _wayX[r * MaxWaypoints + w]);

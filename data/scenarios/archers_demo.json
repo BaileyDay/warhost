@@ -1,0 +1,21 @@
+{
+  "name": "Archers & Spear-throwers Demo",
+  "description": "Live ranged combat showcase: Human Archers & Elf Archers behind peasant shields vs Orc Brutes & Orc Spear-throwers. Watch the black arrow volleys, throwing spears, and ragdolls!",
+  "seed": 7,
+  "teams": 2,
+  "regiments": [
+    { "team": 0, "unit": "human",        "x": 226, "y": 256, "faceX": 1,  "faceY": 0, "count": 150, "formation": "wide" },
+    { "team": 0, "unit": "human_archer", "x": 208, "y": 244, "faceX": 1,  "faceY": 0, "count": 120, "formation": "wide" },
+    { "team": 0, "unit": "elf_archer",   "x": 204, "y": 268, "faceX": 1,  "faceY": 0, "count": 120, "formation": "wide" },
+
+    { "team": 1, "unit": "orc",          "x": 286, "y": 256, "faceX": -1, "faceY": 0, "count": 180, "formation": "wide" },
+    { "team": 1, "unit": "orc_archer",   "x": 304, "y": 256, "faceX": -1, "faceY": 0, "count": 160, "formation": "wide" }
+  ],
+  "orders": [
+    { "tick": 1, "regiment": 0, "type": "attackMove", "x": 286, "y": 256 },
+    { "tick": 1, "regiment": 1, "type": "attackMove", "x": 286, "y": 256 },
+    { "tick": 1, "regiment": 2, "type": "attackMove", "x": 286, "y": 256 },
+    { "tick": 1, "regiment": 3, "type": "attackMove", "x": 226, "y": 256 },
+    { "tick": 1, "regiment": 4, "type": "attackMove", "x": 226, "y": 256 }
+  ]
+}

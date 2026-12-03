@@ -19,13 +19,22 @@ namespace Warhost.View
             "res://assets/units/human_peasant.gltf",
             "res://assets/units/orc.gltf",
             "res://assets/units/elf.gltf",
+            "res://assets/units/human_archer.glb",
+            "res://assets/units/orc_archer.glb",
+            "res://assets/units/elf_archer.glb",
         };
 
-        // Attack animation durations (seconds) per faction: Human, Orc, Elf.
-        private static readonly float[] AttackDurations = { 0.36f, 0.50f, 0.24f };
+        // Attack animation durations (seconds) per model: Human, Orc, Elf, HumanArcher, OrcArcher, ElfArcher.
+        private static readonly float[] AttackDurations = { 0.36f, 0.50f, 0.24f, 0.34f, 0.42f, 0.28f };
 
         /// <summary>When off, the fallen are hidden. They are still recorded, so turning it back on shows them all.</summary>
         public bool ShowDeathMarks = true;
+
+        /// <summary>Optional real-physics articulated ragdoll layer for nearby kills.</summary>
+        public RagdollLayer? Ragdolls;
+
+        /// <summary>The soldier models, in batch order: what the ragdolls are made from.</summary>
+        internal Mesh[] UnitMeshes { get { return _unitMeshes; } }
 
         private MultiMesh[] _teamMeshes = System.Array.Empty<MultiMesh>();
         private float[][] _teamBuffers = System.Array.Empty<float[]>();
@@ -60,8 +69,8 @@ namespace Warhost.View
         private readonly int[] _bucketHead = new int[BucketCount];
         private int[] _bucketNext = System.Array.Empty<int>();
 
-        // Per-faction static settled corpses (Humans, Orcs, Elves).
-        private const int FactionMeshCount = 3;
+        // Per-unit static settled corpses (Humans, Orcs, Elves + their Archers).
+        private const int FactionMeshCount = 6;
         private Mesh[] _unitMeshes = new Mesh[FactionMeshCount];
         private MultiMesh[] _bodyMeshes = new MultiMesh[FactionMeshCount];
         private float[][] _bodyBuffers = new float[FactionMeshCount][];
@@ -106,6 +115,7 @@ namespace Warhost.View
                 int total = 0;
                 for (int u = 0; u < _bodyCounts.Length; u++) total += _bodyCounts[u];
                 for (int i = 0; i < _falls.Length; i++) if (_falls[i].Active) total++;
+                if (Ragdolls != null) total += Ragdolls.BodyCount;
                 return total;
             }
         }
@@ -179,7 +189,7 @@ namespace Warhost.View
             for (int u = 0; u < FactionMeshCount; u++)
             {
                 ShaderMaterial material = new ShaderMaterial { Shader = _shader };
-                material.SetShaderParameter("idle_style", u + 1);
+                material.SetShaderParameter("idle_style", (u % 3) + 1);
                 material.SetShaderParameter("blood_coded", true);
 
                 _teamMeshes[u] = NewMesh(1024, _unitMeshes[u]);
@@ -199,7 +209,15 @@ namespace Warhost.View
                 _unitModel = new int[units.Length];
                 for (int u = 0; u < units.Length; u++)
                 {
-                    _unitModel[u] = units[u].Name == "orc" ? 1 : units[u].Name == "elf" ? 2 : 0;
+                    _unitModel[u] = units[u].Name switch
+                    {
+                        "orc" => 1,
+                        "elf" => 2,
+                        "human_archer" => 3,
+                        "orc_archer" => 4,
+                        "elf_archer" => 5,
+                        _ => 0,
+                    };
                 }
             }
             return unitType < _unitModel.Length ? _unitModel[unitType] : 0;
@@ -308,10 +326,12 @@ namespace Warhost.View
             for (int h = 0; h < hits; h++)
             {
                 int attacker = attackers[h], victim = victims[h];
-                bool green = ModelOf(sim, hitUnit[h]) == 1;         // it is the victim's blood: orcs bleed green
+                bool green = (ModelOf(sim, hitUnit[h]) % 3) == 1;   // it is the victim's blood: orcs & orc archers bleed green
                 bool killed = victim >= 0 && victim < alive.Length && !alive[victim];
 
-                AddBlood(attacker, green, killed ? BloodPerBlowLanded + BloodPerKill : BloodPerBlowLanded);
+                bool meleeAttacker = attacker >= 0 && attacker < sim.UnitType.Length
+                    && sim.Config.Units[sim.UnitType[attacker]].Range == 0;
+                if (meleeAttacker) AddBlood(attacker, green, killed ? BloodPerBlowLanded + BloodPerKill : BloodPerBlowLanded);
                 AddBlood(victim, green, BloodPerBlowTaken);
 
                 // The spray carries on the way the blow was going, so the men behind the
@@ -347,7 +367,7 @@ namespace Warhost.View
         /// number for its own splatter pattern folded into the whole part of each channel
         /// (see "blood_coded" in the soldier shader).
         /// </summary>
-        private static Color Coded(Color team, float red, float green, int pattern)
+        internal static Color Coded(Color team, float red, float green, int pattern)
         {
             return new Color(
                 Mathf.Floor(red * BloodLevels + 0.5f) + 0.25f + 0.5f * Mathf.Clamp(team.R, 0f, 1f),
@@ -355,8 +375,8 @@ namespace Warhost.View
                 (pattern & 15) + 0.25f + 0.5f * Mathf.Clamp(team.B, 0f, 1f));
         }
 
-        /// <summary>Call once per sim tick, right after it: that tick's dead start to fall.</summary>
-        public void CollectDeaths(Simulation sim)
+        /// <summary>Call once per sim tick, right after it: that tick's dead start to fall or launch as physics ragdolls.</summary>
+        public void CollectDeaths(Simulation sim, Vector3 cameraFocus, float cameraDistance)
         {
             var dxSpan = sim.DeathFromX;
             var dySpan = sim.DeathFromY;
@@ -389,6 +409,22 @@ namespace Warhost.View
                 // He was facing whoever killed him, near enough. Most go over backwards,
                 // away from the blow; some fold up and pitch forward onto it.
                 Vector3 facing = Turned(-blow, Rand(-0.5f, 0.5f));
+
+                // Nearby kills launch as real multi-bone articulated physics ragdolls, made of
+                // the soldier's own model and starting as he stood. (His row still holds
+                // where he was facing, unless a recruit has taken it this same tick.)
+                Vector3 stood = facing;
+                if (row >= 0 && row < sim.HighWater && !sim.Alive[row])
+                {
+                    stood = new Vector3(sim.FaceX[row], 0f, sim.FaceY[row]);
+                    stood = stood.LengthSquared() > 0f ? stood.Normalized() : facing;
+                }
+                if (Ragdolls != null && Ragdolls.TrySpawn(unit, team, new Vector3(x, 0f, z), blow, stood,
+                    cameraFocus, cameraDistance, bloodRed, bloodGreen, row))
+                {
+                    continue;
+                }
+
                 bool forward = _rng.NextDouble() < 0.22;
                 Vector3 fallDir = Turned(forward ? -blow : blow, Rand(-0.7f, 0.7f));
 
@@ -558,7 +594,7 @@ namespace Warhost.View
             _bodyCounts[unit]++;
         }
 
-        private static void WriteTransformAndColor(float[] buf, int o, Basis b, Vector3 pos, Color tc, float packedA)
+        internal static void WriteTransformAndColor(float[] buf, int o, Basis b, Vector3 pos, Color tc, float packedA)
         {
             buf[o + 0] = b.X.X; buf[o + 1] = b.Y.X; buf[o + 2] = b.Z.X; buf[o + 3] = pos.X;
             buf[o + 4] = b.X.Y; buf[o + 5] = b.Y.Y; buf[o + 6] = b.Z.Y; buf[o + 7] = pos.Y;
@@ -578,7 +614,7 @@ namespace Warhost.View
         /// Rebuilds the instance buffers. alpha is how far the frame is between the
         /// previous tick (0) and the current one (1).
         /// </summary>
-        public void Render(Simulation sim, float alpha, double delta, bool[] regimentSelected)
+        public void Render(Simulation sim, float alpha, double delta, bool[] picked)
         {
             int teamCount = _teamMeshes.Length;         // batches of the living: one per model
             EnsureAnimCapacity(sim.HighWater);
@@ -690,7 +726,7 @@ namespace Warhost.View
                 buffer[o + 12] = c.R;
                 buffer[o + 13] = c.G;
                 buffer[o + 14] = c.B;
-                buffer[o + 15] = PackCustomA(health, regimentSelected[regiment[i]], isMoving, hitFlash, atkVar, atkProg);
+                buffer[o + 15] = PackCustomA(health, i < picked.Length && picked[i], isMoving, hitFlash, atkVar, atkProg);
             }
 
             for (int t = 0; t < teamCount; t++)

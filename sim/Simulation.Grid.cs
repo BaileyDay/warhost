@@ -36,6 +36,10 @@ namespace Warhost.Sim
 
             int cellRaw = 1 << Map.CellShift;
             int longest = Config.EngageRange > Config.HoldEngageRange ? Config.EngageRange : Config.HoldEngageRange;
+            for (int u = 0; u < Config.Units.Length; u++)
+            {
+                if (Config.Units[u].Range > longest) longest = Config.Units[u].Range;
+            }
             int reach = longest / cellRaw + 2;
             int side = 2 * reach + 1;
             int total = side * side;
@@ -150,6 +154,65 @@ namespace Warhost.Sim
                 if (best >= 0 && bestD2 <= range2) return best;
             }
             return -1;
+        }
+
+        /// <summary>
+        /// Deterministic spread targeting for ranged units: instead of every archer
+        /// overkilling the single nearest front-row enemy, gathers up to 32 enemies across
+        /// the nearest enemy-occupied cells within range and picks one using <paramref name="seed"/>.
+        /// Pure integer math, zero allocations, independent of soldier iteration order.
+        /// </summary>
+        private int FindRangedEnemy(int px, int py, int myTeam, int range, int seed)
+        {
+            int width = Map.Width, height = Map.Height;
+            int shift = Map.CellShift;
+            int cx = px >> shift, cy = py >> shift;
+            int[] mine = _teamCell[myTeam];
+            long range2 = (long)range * range;
+
+            int reachCells = (range >> shift) + 1;
+            int maxRing2 = reachCells * reachCells * 2;
+
+            Span<int> candidates = stackalloc int[32];
+            int count = 0;
+            int cellsSampled = 0;
+
+            for (int n = 0; n < _ringDx.Length; n++)
+            {
+                if (_ringDist2[n] > maxRing2) break;
+                int x = cx + _ringDx[n], y = cy + _ringDy[n];
+                if (x < 0 || y < 0 || x >= width || y >= height) continue;
+                int cell = y * width + x;
+                if (_cellCount[cell] == mine[cell]) continue;
+
+                int end = _cellStart[cell + 1];
+                int pickedInCell = 0;
+                for (int k = _cellStart[cell]; k < end && count < 32 && pickedInCell < 3; k++)
+                {
+                    if (_sortedTeam[k] == myTeam) continue;
+                    long dx = _sortedX[k] - px, dy = _sortedY[k] - py;
+                    if (dx * dx + dy * dy <= range2)
+                    {
+                        candidates[count++] = _sortedIndex[k];
+                        pickedInCell++;
+                    }
+                }
+                if (pickedInCell > 0)
+                {
+                    cellsSampled++;
+                    // Sample across up to 16 distinct enemy cells (or 32 enemies) so volleys blanket the ranks.
+                    if (count >= 32 || cellsSampled >= 16) break;
+                }
+            }
+
+            if (count == 0) return -1;
+            uint h = (uint)seed;
+            h ^= h >> 16;
+            h *= 2246822519u;
+            h ^= h >> 13;
+            h *= 3266489917u;
+            h ^= h >> 16;
+            return candidates[(int)(h % (uint)count)];
         }
     }
 }

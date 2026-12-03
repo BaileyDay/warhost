@@ -28,6 +28,8 @@ namespace Warhost.Sim
         // Barracks only.
         /// <summary>Soldiers paid for and waiting to be trained.</summary>
         public int Queued;
+        /// <summary>Ranged archers paid for and waiting to be trained.</summary>
+        public int QueuedArchers;
         /// <summary>Keep training for as long as there is gold.</summary>
         public bool AutoTrain;
         public int SpawnCooldown;
@@ -37,6 +39,9 @@ namespace Warhost.Sim
         public int MusterRegiment;
         /// <summary>Where that regiment was formed up. If it is no longer standing there, it has marched off.</summary>
         public int MusterAnchorX, MusterAnchorY;
+        /// <summary>The archer regiment this barracks is currently mustering at home, or -1.</summary>
+        public int MusterArcherRegiment;
+        public int MusterArcherAnchorX, MusterArcherAnchorY;
         public int MusterSerial;
 
         // ---- fixed at construction (not hashed) --------------------------------------------

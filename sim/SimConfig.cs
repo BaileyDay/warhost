@@ -24,9 +24,13 @@ namespace Warhost.Sim
         public int CooldownTicks;
         /// <summary>Movement speed: distance per tick, raw Fix.</summary>
         public int SpeedPerTick;
+        /// <summary>Ranged attack reach in world units, raw Fix. 0 means melee (contact range only).</summary>
+        public int Range;
 
         /// <summary>The faction's name as shown to the player, such as "Elves".</summary>
         public string Faction;
+        /// <summary>What soldiers of this kind are called, in the plural, such as "Peasants". For the view only.</summary>
+        public string Title;
         /// <summary>
         /// How large the soldier is drawn relative to the standard figure, raw Fix
         /// (65536 = normal). For the view only: the sim gives every soldier the same body.
@@ -139,6 +143,14 @@ namespace Warhost.Sim
                 if (Units[i].Name == name) return i;
             }
             return -1;
+        }
+
+        /// <summary>Returns the ranged archer unit index for a faction's base unit type, or falls back to baseUnitType.</summary>
+        public int FindArcherFor(int baseUnitType)
+        {
+            if (baseUnitType < 0 || baseUnitType >= Units.Length) return baseUnitType;
+            int idx = FindUnit(Units[baseUnitType].Name + "_archer");
+            return idx >= 0 ? idx : baseUnitType;
         }
     }
 }

@@ -14,14 +14,26 @@
   // the soldier is drawn: every soldier takes up the same room in the simulation.
   "units": [
     // Humans: the middle of everything, and the best armoured.
-    { "name": "human", "faction": "Humans", "health": 100, "attack": 26, "defense": 6, "cooldownTicks": 10, "speed": 2.0 },
+    { "name": "human", "title": "Peasants", "faction": "Humans", "health": 100, "attack": 26, "defense": 6, "cooldownTicks": 10, "speed": 2.0 },
 
     // Orcs: big, slow, and hit hard enough that armour barely matters. Little armour of their own.
-    { "name": "orc", "faction": "Orcs", "health": 130, "attack": 36, "defense": 2, "cooldownTicks": 16, "speed": 1.7,
+    { "name": "orc", "title": "Brutes", "faction": "Orcs", "health": 130, "attack": 36, "defense": 2, "cooldownTicks": 16, "speed": 1.7,
       "width": 1.2, "height": 1.12 },
 
     // Elves: quick on their feet and quick to strike, but fragile, and their light blows suffer against armour.
-    { "name": "elf", "faction": "Elves", "health": 80, "attack": 20, "defense": 3, "cooldownTicks": 5, "speed": 2.4,
-      "width": 0.88, "height": 1.06 }
+    { "name": "elf", "title": "Blade-dancers", "faction": "Elves", "health": 80, "attack": 20, "defense": 3, "cooldownTicks": 5, "speed": 2.4,
+      "width": 0.88, "height": 1.06 },
+
+    // Human Archers: peasant levy bowmen with deliberate long-range volleys.
+    { "name": "human_archer", "title": "Archers", "faction": "Humans", "health": 65, "attack": 22, "defense": 2, "cooldownTicks": 64, "speed": 2.0,
+      "range": 38.0 },
+
+    // Orc Spear-Throwers: heavy javelin skirmishers — tougher and harder-hitting, slower heavy throws.
+    { "name": "orc_archer", "title": "Spear-throwers", "faction": "Orcs", "health": 85, "attack": 30, "defense": 1, "cooldownTicks": 76, "speed": 1.75,
+      "range": 30.0, "width": 1.15, "height": 1.08 },
+
+    // Elf Archers: agile woodland longbowmen — extreme range and quicker draw, but fragile in melee.
+    { "name": "elf_archer", "title": "Archers", "faction": "Elves", "health": 55, "attack": 20, "defense": 1, "cooldownTicks": 48, "speed": 2.35,
+      "range": 48.0, "width": 0.88, "height": 1.06 }
   ]
 }

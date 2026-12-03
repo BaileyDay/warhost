@@ -27,7 +27,7 @@ namespace Warhost.Sim
                 int t = _contactTarget[i];
                 if (t < 0)
                 {
-                    // Nobody to fight, but there may be a wall to hack at.
+                    // Nobody to fight, but there may be a wall to hack or shoot at.
                     int building = _buildingTarget[i];
                     if (building >= 0)
                     {
@@ -35,6 +35,19 @@ namespace Warhost.Sim
                         int blow = wielder.Attack - cfg.BuildingDefense;
                         _buildingDamage[building] += blow < UnitStats.MinimumDamage ? UnitStats.MinimumDamage : blow;
                         _attackCooldown[i] = wielder.CooldownTicks;
+                        if (wielder.Range > 0)
+                        {
+                            ref Building targetB = ref _buildings[building];
+                            int shift = Map.CellShift;
+                            _shotFromX[_shotCount] = _posX[i];
+                            _shotFromY[_shotCount] = _posY[i];
+                            _shotToX[_shotCount] = ((targetB.CellX * 2 + targetB.CellW) << shift) / 2;
+                            _shotToY[_shotCount] = ((targetB.CellY * 2 + targetB.CellH) << shift) / 2;
+                            _shotTarget[_shotCount] = -1;
+                            _shotTeam[_shotCount] = _team[i];
+                            _shotUnit[_shotCount] = _unitType[i];
+                            _shotCount++;
+                        }
                     }
                     continue;
                 }
@@ -51,17 +64,34 @@ namespace Warhost.Sim
                 int defense = cfg.Units[_unitType[t]].Defense;
                 int damage = stats.DamageAgainst(defense);
 
-                // A blow that lands outside the victim's own front arc is a flank hit.
+                // A melee blow that lands outside the victim's own front arc is a flank hit.
                 // The bonus is on the attack, so armour still comes off afterwards.
-                long victimFacing = -(_faceX[t] * dx + _faceY[t] * dy);
-                if (victimFacing < cfg.FlankArcCos * dist)
+                if (stats.Range == 0)
                 {
-                    damage = stats.Attack * cfg.FlankDamagePercent / 100 - defense;
-                    if (damage < UnitStats.MinimumDamage) damage = UnitStats.MinimumDamage;
+                    long victimFacing = -(_faceX[t] * dx + _faceY[t] * dy);
+                    if (victimFacing < cfg.FlankArcCos * dist)
+                    {
+                        damage = stats.Attack * cfg.FlankDamagePercent / 100 - defense;
+                        if (damage < UnitStats.MinimumDamage) damage = UnitStats.MinimumDamage;
+                    }
                 }
 
                 _damage[t] += damage;
                 _attackCooldown[i] = stats.CooldownTicks;
+
+                if (stats.Range > 0)
+                {
+                    _shotFromX[_shotCount] = _posX[i];
+                    _shotFromY[_shotCount] = _posY[i];
+                    _shotToX[_shotCount] = _posX[t];
+                    _shotToY[_shotCount] = _posY[t];
+                    _shotTarget[_shotCount] = t;
+                    _shotTeam[_shotCount] = _team[i];
+                    _shotUnit[_shotCount] = _unitType[i];
+                    _shotCount++;
+                    // Clear target so the archer picks a fresh spread target for its next volley.
+                    _target[i] = -1;
+                }
 
                 _hitX[_hitCount] = _posX[t];
                 _hitY[_hitCount] = _posY[t];
