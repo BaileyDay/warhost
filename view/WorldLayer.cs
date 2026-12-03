@@ -117,7 +117,38 @@ namespace Warhost.View
         public bool DragActive;
         public Rect2 DragRect;
 
+        // MedievalSharp: thin, hand-lettered, old-looking, with plain upright numerals.
+        private const string CountFontPath = "res://assets/fonts/MedievalSharp.ttf";
+        private const int CountFontSize = 24, CountOutline = 4;
+
         private readonly Vector2[] _outline = new Vector2[5];
+        private Font _countFont = ThemeDB.FallbackFont;
+
+        public override void _Ready()
+        {
+            _countFont = LoadCountFont();
+        }
+
+        /// <summary>
+        /// The comic font for head counts. Uses the editor's imported copy when there is
+        /// one, reads the .ttf directly when the editor has not imported it yet, and
+        /// falls back to the engine's default font if the file is missing altogether.
+        /// </summary>
+        private static Font LoadCountFont()
+        {
+            if (ResourceLoader.Exists(CountFontPath))
+            {
+                Font? imported = GD.Load<Font>(CountFontPath);
+                if (imported != null) return imported;
+            }
+            if (FileAccess.FileExists(CountFontPath))
+            {
+                FontFile file = new FontFile();
+                if (file.LoadDynamicFont(CountFontPath) == Error.Ok) return file;
+            }
+            GD.PushWarning("Head-count font " + CountFontPath + " could not be loaded; using the default font.");
+            return ThemeDB.FallbackFont;
+        }
 
         public override void _Draw()
         {
@@ -129,7 +160,6 @@ namespace Warhost.View
             {
                 Regiment reg = regiments[r];
                 if (!reg.Alive || reg.Count == 0) continue;
-                Color team = TeamColors.Body[reg.Team];
                 Vector3 centre = FixView.ToGround(reg.CentroidX, reg.CentroidY);
 
                 if (r < Selected.Length && Selected[r])
@@ -147,24 +177,40 @@ namespace Warhost.View
                         DrawPolyline(_outline, new Color(1f, 1f, 1f, 0.85f), 1.5f, true);
                     }
 
-                    if (!reg.Arrived && Project(centre, out Vector2 from)
-                        && Project(FixView.ToGround(reg.TargetX, reg.TargetY), out Vector2 to))
+                    // The route it is walking: one leg per waypoint, bending round terrain.
+                    if (!reg.Arrived)
                     {
                         Color line = reg.Mode == RegimentMode.AttackMove ? new Color(1f, 0.55f, 0.2f, 0.9f) : new Color(0.6f, 1f, 0.6f, 0.9f);
-                        DrawLine(from, to, line, 1.5f, true);
-                        DrawCircle(to, 4f, line);
+                        bool fromVisible = Project(centre, out Vector2 from);
+                        int legs = Sim.WaypointCount(r);
+                        for (int w = 0; w <= legs; w++)
+                        {
+                            // The last leg always ends at the target, even when the route
+                            // has not been worked out yet or is longer than the list holds.
+                            int wx = reg.TargetX, wy = reg.TargetY;
+                            if (w < legs) Sim.GetWaypoint(r, w, out wx, out wy);
+                            else if (legs > 0) Sim.GetWaypoint(r, legs - 1, out wx, out wy);
+                            bool last = w == legs;
+                            if (last && legs > 0 && wx == reg.TargetX && wy == reg.TargetY) break;
+                            if (last) { wx = reg.TargetX; wy = reg.TargetY; }
+
+                            bool toVisible = Project(FixView.ToGround(wx, wy), out Vector2 to);
+                            if (fromVisible && toVisible) DrawLine(from, to, line, 1.5f, true);
+                            if (toVisible) DrawCircle(to, wx == reg.TargetX && wy == reg.TargetY ? 4f : 2.5f, line);
+                            from = to;
+                            fromVisible = toVisible;
+                        }
                     }
                 }
 
-                // Banner floating above the regiment: head count, mode and formation.
-                if (!Project(centre + new Vector3(0f, 3.2f, 0f), out Vector2 at)) continue;
-                string mode = reg.Mode == RegimentMode.AttackMove ? "A" : reg.Mode == RegimentMode.Hold ? "H" : "M";
-                string shape = reg.Formation == Formation.Wide ? "wide" : reg.Formation == Formation.Deep ? "deep" : "wedge";
-                DrawRect(new Rect2(at.X - 27, at.Y - 11, 54, 22), new Color(0f, 0f, 0f, 0.55f));
-                DrawRect(new Rect2(at.X - 27, at.Y - 11, 4, 22), team);
-                string head = reg.Count + " " + mode + (reg.EnRoute > 0 ? " +" + reg.EnRoute : "");
-                DrawString(font, at + new Vector2(-20, -1), head, HorizontalAlignment.Left, -1, 12, Colors.White);
-                DrawString(font, at + new Vector2(-20, 9), shape, HorizontalAlignment.Left, -1, 9, new Color(1f, 1f, 1f, 0.7f));
+                // The head count, floating above the regiment: white hand lettering with a thin
+                // black outline, readable over grass, soldiers or blood alike.
+                if (!Project(centre + new Vector3(0f, 3.4f, 0f), out Vector2 at)) continue;
+                string count = reg.Count.ToString();
+                Vector2 size = _countFont.GetStringSize(count, HorizontalAlignment.Left, -1, CountFontSize);
+                Vector2 baseline = new Vector2(at.X - size.X / 2f, at.Y);
+                DrawStringOutline(_countFont, baseline, count, HorizontalAlignment.Left, -1, CountFontSize, CountOutline, Colors.Black);
+                DrawString(_countFont, baseline, count, HorizontalAlignment.Left, -1, CountFontSize, Colors.White);
             }
 
             DrawTowns(font);

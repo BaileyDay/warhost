@@ -26,6 +26,9 @@ namespace Warhost.View
         private SimConfig _config = null!;
         private Simulation _sim = null!;
         private int _scenarioIndex;
+        /// <summary>The recipe of the generated map being played, or null when the scenario came from a file.</summary>
+        private MapGenOptions? _generated;
+        private int _generatePlayers = 3;
         private string _scenarioDescription = "";
         private string[] _teamLabel = System.Array.Empty<string>();      // "Humans", "Orcs", ... per team
 
@@ -48,6 +51,7 @@ namespace Warhost.View
         private SceneryLayer _scenery = null!;
         private SoldierLayer _soldiers = null!;
         private BloodLayer _blood = null!;
+        private GoreLayer _gore = null!;
         private BuildingLayer _buildings = null!;
         private AiDirector? _ai;
 
@@ -87,12 +91,14 @@ namespace Warhost.View
             _scenery = new SceneryLayer { Name = "Scenery" };
             _soldiers = new SoldierLayer { Name = "Soldiers" };
             _blood = new BloodLayer { Name = "Blood" };
+            _gore = new GoreLayer { Name = "Gore" };
             _buildings = new BuildingLayer { Name = "Buildings" };
             _rig = new CameraRig { Name = "CameraRig" };
             AddChild(_terrain);
             AddChild(_scenery);
             AddChild(_buildings);
             AddChild(_blood);
+            AddChild(_gore);
             AddChild(_soldiers);
             AddChild(_rig);
 
@@ -104,9 +110,9 @@ namespace Warhost.View
             _regimentLayer.Camera = _rig.Camera;
             _overlay = MakeHudLabel(hud, new Vector2(8, 8));
             _help = MakeHudLabel(hud, Vector2.Zero);
-            _help.Text = "Left-drag: select   Right-click: move   A + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
-                + "Arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8, F12: scenario   F9: save replay   F10: play replay   Esc: settings   F11: fullscreen\n"
-                + "Town:  B: build barracks   T: train 25   V: auto-train on/off        F: switch formation style (fluid / slots)";
+            _help.Text = "Left-drag: select   Right-click: move   Ctrl + right-click: attack-move   1/2/3: wide/deep/wedge   H: hold   Tab: switch side\n"
+                + "WASD, arrows or middle-drag: pan   Q/E: rotate   Wheel: zoom   Space: pause   [ ]: speed   R: restart   F1-F8, F12: scenario   F9: save replay   F10: play replay   Esc: settings   F11: fullscreen\n"
+                + "Town:  B: build barracks   T: train 25   V: auto-train on/off        F: switch formation style (fluid / slots)        G: new generated map";
             _help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 8);
             _help.GrowVertical = Control.GrowDirection.Begin;
 
@@ -123,6 +129,11 @@ namespace Warhost.View
             AddChild(_menu);
             _menu.Build(_settings);
             _menu.Changed += ApplySettings;
+            _menu.GenerateRequested += players =>
+            {
+                _menu.Close();
+                StartGenerated(players);
+            };
             ApplySettings();
 
             LoadScenario(0);
@@ -135,8 +146,38 @@ namespace Warhost.View
             _help.Visible = _settings.ShowKeyHelp;
             _soldiers.ShowDeathMarks = _settings.ShowDeathMarks;
             _blood.Enabled = _settings.Blood;
+            _gore.Enabled = _settings.Blood;
+            _gore.ShowSettled = _settings.ShowDeathMarks;
             _terrain.Sun.ShadowEnabled = _settings.Shadows;
             GetViewport().Msaa3D = _settings.AntiAliasing ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled;
+        }
+
+        private void AddCombatCameraShake()
+        {
+            if (!_settings.Blood || _rig.Distance > 180f) return;
+            int nearby = 0;
+            Vector3 focus = _rig.Focus;
+            const float RadiusSq = 48f * 48f;
+
+            var hx = _sim.HitX; var hy = _sim.HitY;
+            for (int h = 0; h < _sim.HitCount; h++)
+            {
+                float dx = FixView.ToFloat(hx[h]) - focus.X;
+                float dz = FixView.ToFloat(hy[h]) - focus.Z;
+                if (dx * dx + dz * dz < RadiusSq) nearby++;
+            }
+            var dxSpan = _sim.DeathX; var dySpan = _sim.DeathY;
+            for (int d = 0; d < _sim.DeathCount; d++)
+            {
+                float dx = FixView.ToFloat(dxSpan[d]) - focus.X;
+                float dz = FixView.ToFloat(dySpan[d]) - focus.Z;
+                if (dx * dx + dz * dz < RadiusSq) nearby += 4;
+            }
+
+            if (nearby < 6) return;
+            float zoomScale = Mathf.Clamp(70f / _rig.Distance, 0.25f, 1.35f);
+            float trauma = Mathf.Clamp((nearby - 5) * 0.0085f * zoomScale, 0f, 0.32f);
+            _rig.AddTrauma(trauma);
         }
 
         private void ToggleMenu()
@@ -180,11 +221,41 @@ namespace Warhost.View
             return file.GetAsText();
         }
 
-        private void LoadScenario(int index, Replay? replay = null)
+        /// <summary>Starts a freshly generated map for this many players, with a seed nobody has seen before.</summary>
+        private void StartGenerated(int players)
+        {
+            _generatePlayers = Mathf.Clamp(players, MapGenerator.MinPlayers, MapGenerator.MaxPlayers);
+            // Picking the seed is the one random thing here, and it is the view's to pick:
+            // from then on the seed is the whole recipe, and it is what a replay stores.
+            ulong seed = ((ulong)GD.Randi() << 16) ^ GD.Randi();
+            LoadScenario(_scenarioIndex, null, new MapGenOptions { Players = _generatePlayers, Seed = seed });
+            Notice("New map for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
+                + "). G makes another. The number of players is set in Settings.");
+        }
+
+        /// <summary>Starts the current scenario again, generated or not.</summary>
+        private void Restart()
+        {
+            LoadScenario(_scenarioIndex, null, _generated);
+        }
+
+        private void LoadScenario(int index, Replay? replay = null, MapGenOptions? generated = null)
         {
             _scenarioIndex = index;
-            string scenarioJson = ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json");
-            ScenarioDef scenario = JsonLoader.LoadScenario(scenarioJson);
+            _generated = generated;
+            string scenarioJson;
+            ScenarioDef scenario;
+            if (generated != null)
+            {
+                // A generated map has no file. Its name is its recipe, and stands in for the file's text.
+                scenarioJson = MapGenerator.Describe(generated);
+                scenario = MapGenerator.Generate(generated, _config);
+            }
+            else
+            {
+                scenarioJson = ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json");
+                scenario = JsonLoader.LoadScenario(scenarioJson);
+            }
             // Normally the same fingerprint the headless runner computes. If the formation
             // style has been flipped in the game (F), it no longer matches the files, and a
             // replay recorded now must not be mistaken for one made with them.
@@ -218,6 +289,19 @@ namespace Warhost.View
                 if (!named[t]) { _teamLabel[t] = faction; named[t] = true; }
                 else if (_teamLabel[t] != faction) _teamLabel[t] = TeamColors.Name[t];
             }
+            // With more players than factions, two sides share a name: tell them apart by colour.
+            bool shared = false;
+            for (int a = 0; a < _teamLabel.Length; a++)
+            {
+                for (int b = a + 1; b < _teamLabel.Length; b++) shared |= _teamLabel[a] == _teamLabel[b];
+            }
+            if (shared)
+            {
+                for (int t = 0; t < _teamLabel.Length; t++)
+                {
+                    if (_teamLabel[t] != TeamColors.Name[t]) _teamLabel[t] = TeamColors.Name[t] + " " + _teamLabel[t];
+                }
+            }
 
             _selected = new bool[_config.RegimentCapacity];
             _activeTeam = 0;
@@ -232,6 +316,7 @@ namespace Warhost.View
             float mapWidth = _sim.Map.Width * _sim.Map.CellSizeUnits, mapHeight = _sim.Map.Height * _sim.Map.CellSizeUnits;
             _soldiers.Build(_sim.TeamCount, mapWidth, mapHeight);
             _blood.Build(mapWidth, mapHeight);
+            _gore.Build(mapWidth, mapHeight);
             _buildings.Build(_sim);
             _townPanel.Visible = _sim.TeamInfo(HumanTeam).HasTown;
             _regimentLayer.Sim = _sim;
@@ -286,6 +371,8 @@ namespace Warhost.View
                     _tickSamples++;
                     _soldiers.CollectDeaths(_sim);
                     _blood.Collect(_sim, _rig.Distance);
+                    _gore.CollectDeaths(_sim, _rig.Distance);
+                    AddCombatCameraShake();
                     _recorder.AfterTick(_sim);
                     if (_checker != null && _playing != null)
                     {
@@ -310,7 +397,9 @@ namespace Warhost.View
             _terrain.Sun.DirectionalShadowMaxDistance = Mathf.Clamp(_rig.Distance * 2.2f, 40f, 700f);
 
             float alpha = _paused ? 1f : (float)(_accumulator / tickSeconds);
-            _soldiers.Render(_sim, Mathf.Clamp(alpha, 0f, 1f), running ? delta * _speed : 0.0, _selected);
+            double animDelta = running ? delta * _speed : 0.0;
+            _soldiers.Render(_sim, Mathf.Clamp(alpha, 0f, 1f), animDelta, _selected);
+            if (animDelta > 0.0) _gore.Step((float)animDelta, _blood);
 
             _regimentLayer.DragActive = _dragging;
             if (_dragging) _regimentLayer.DragRect = DragRectScreen();
@@ -344,7 +433,8 @@ namespace Warhost.View
             for (int r = 0; r < _sim.RegimentCount; r++) if (_selected[r]) selectedCount++;
 
             var text = new System.Text.StringBuilder(400);
-            text.Append("F").Append(_scenarioIndex + 1).Append("  ").Append(_sim.ScenarioName);
+            if (_generated != null) text.Append("Generated map  ").Append(_sim.ScenarioName).Append("  seed ").Append(_generated.Seed);
+            else text.Append("F").Append(_scenarioIndex + 1).Append("  ").Append(_sim.ScenarioName);
             if (_paused) text.Append("   [PAUSED - Space to run]");
             if (_speed != 1) text.Append("   speed x").Append(_speed);
             text.Append('\n');
@@ -395,10 +485,11 @@ namespace Warhost.View
         private void MoveCameraWithKeys(float delta)
         {
             float right = 0f, forward = 0f;
-            if (Input.IsKeyPressed(Key.Left)) right -= 1f;
-            if (Input.IsKeyPressed(Key.Right)) right += 1f;
-            if (Input.IsKeyPressed(Key.Up)) forward += 1f;
-            if (Input.IsKeyPressed(Key.Down)) forward -= 1f;
+            // WASD or the arrow keys. (Attack-move is Ctrl + right-click, so A is free for this.)
+            if (Input.IsKeyPressed(Key.Left) || Input.IsKeyPressed(Key.A)) right -= 1f;
+            if (Input.IsKeyPressed(Key.Right) || Input.IsKeyPressed(Key.D)) right += 1f;
+            if (Input.IsKeyPressed(Key.Up) || Input.IsKeyPressed(Key.W)) forward += 1f;
+            if (Input.IsKeyPressed(Key.Down) || Input.IsKeyPressed(Key.S)) forward -= 1f;
             // Pan faster when zoomed out, so crossing the screen always takes about as long.
             float speed = _rig.Distance * 0.9f * _settings.PanSpeed * delta;
             if (right != 0f || forward != 0f) _rig.Pan(right * speed, forward * speed);
@@ -451,7 +542,7 @@ namespace Warhost.View
                         }
                         break;
                     case MouseButton.Right:
-                        if (button.Pressed) OrderMove(button.Position, Input.IsKeyPressed(Key.A));
+                        if (button.Pressed) OrderMove(button.Position, button.CtrlPressed);
                         break;
                     case MouseButton.Middle:
                         _panning = button.Pressed;
@@ -488,7 +579,8 @@ namespace Warhost.View
                         System.Array.Clear(_selected, 0, _selected.Length);
                         break;
                     case Key.Space: _paused = !_paused; break;
-                    case Key.R: LoadScenario(_scenarioIndex); break;
+                    case Key.R: Restart(); break;
+                    case Key.G: StartGenerated(_generatePlayers); break;
                     case Key.Bracketleft: if (_speed > 1) _speed /= 2; break;
                     case Key.Bracketright: if (_speed < 8) _speed *= 2; break;
                     case Key.F1: LoadScenario(0); break;
@@ -503,7 +595,7 @@ namespace Warhost.View
                     case Key.F:
                         // Flip how formations behave and start the scenario again, to compare the two.
                         _config.FormationStyle = _config.FormationStyle == FormationStyle.Fluid ? FormationStyle.Slots : FormationStyle.Fluid;
-                        LoadScenario(_scenarioIndex);
+                        Restart();
                         Notice("Formations: " + (_config.FormationStyle == FormationStyle.Fluid
                             ? "FLUID (soldiers flow inside an outline)" : "SLOTS (every soldier has an exact place)") + ". Press F to switch back.");
                         break;
@@ -752,7 +844,8 @@ namespace Warhost.View
                 Notice("This is a replay already. Start a scenario (F1-F8) to record a new one.");
                 return;
             }
-            Replay replay = _recorder.Finish(_sim, ScenarioFiles[_scenarioIndex], _dataFingerprint);
+            string name = _generated != null ? MapGenerator.Describe(_generated) : ScenarioFiles[_scenarioIndex];
+            Replay replay = _recorder.Finish(_sim, name, _dataFingerprint);
             DirAccess.MakeDirRecursiveAbsolute(ReplayFolder);
             using FileAccess? file = FileAccess.Open(ReplayFile, FileAccess.ModeFlags.Write);
             if (file == null)
@@ -784,6 +877,16 @@ namespace Warhost.View
                 return;
             }
 
+            if (MapGenerator.TryParseDescriptor(replay.Scenario, out MapGenOptions recipe))
+            {
+                // A replay of a generated map: make the same map again from its recipe.
+                LoadScenario(_scenarioIndex, replay, recipe);
+                if (replay.DataFingerprint != _dataFingerprint)
+                {
+                    Notice("Warning: this replay was recorded with different tunables, so it will not match.");
+                }
+                return;
+            }
             int index = System.Array.IndexOf(ScenarioFiles, replay.Scenario);
             if (index < 0)
             {

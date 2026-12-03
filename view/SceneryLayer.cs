@@ -257,7 +257,10 @@ namespace Warhost.View
         {
             float width = map.Width * map.CellSizeUnits, depth = map.Height * map.CellSizeUnits;
             const float tile = 16f;
-            const int triesPerTile = 42;
+            // The same lushness up close on any map, but no more than about 170,000 tries
+            // in all: on a very large map the grass thins out rather than multiplying.
+            int tiles = Mathf.CeilToInt(width / tile) * Mathf.CeilToInt(depth / tile);
+            int triesPerTile = Mathf.Clamp(170000 / Mathf.Max(tiles, 1), 8, 42);
 
             for (float z0 = 0f; z0 < depth; z0 += tile)
             {

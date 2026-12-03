@@ -15,7 +15,8 @@ namespace Warhost.Sim
             {
                 ref Regiment reg = ref _regs[r];
                 if (!reg.Alive) continue;
-                MoveAnchor(ref reg);
+                Pursue(r);
+                MoveAnchor(r);
                 TurnFormation(ref reg);
             }
         }
@@ -122,6 +123,29 @@ namespace Warhost.Sim
                     if (range > 0 && gapX <= range && gapY <= range) ra.MayEngage = true;
                 }
             }
+
+            ShapeFormations();
+        }
+
+        /// <summary>
+        /// Decides which regiments are marching loose this tick and fits every formation
+        /// to its ground. Runs after the enemy scan, because "no enemy near" is half of
+        /// what makes a march loose.
+        /// </summary>
+        private void ShapeFormations()
+        {
+            bool fluid = Config.FormationStyle == FormationStyle.Fluid;
+            for (int r = 0; r < _regCount; r++)
+            {
+                ref Regiment reg = ref _regs[r];
+                if (!reg.Alive || reg.Count == 0)
+                {
+                    reg.Loose = false;
+                    continue;
+                }
+                reg.Loose = fluid && !reg.Arrived && reg.Marching && reg.Mode != RegimentMode.Hold;
+                FitToGround(ref reg);
+            }
         }
 
         /// <summary>True if a barracks is forming this regiment up, so it should not be struck off while empty.</summary>
@@ -141,92 +165,6 @@ namespace Warhost.Sim
             if (mode == RegimentMode.AttackMove) return Config.EngageRange;
             if (mode == RegimentMode.Hold) return Config.HoldEngageRange;
             return 0;
-        }
-
-        private void MoveAnchor(ref Regiment reg)
-        {
-            reg.Routing = false;
-            reg.VelX = 0;
-            reg.VelY = 0;
-            if (reg.Arrived) return;
-
-            long toTargetX = (long)reg.TargetX - reg.AnchorX;
-            long toTargetY = (long)reg.TargetY - reg.AnchorY;
-            long anchorDist2 = toTargetX * toTargetX + toTargetY * toTargetY;
-            int step = _unitMarchSpeed[reg.UnitType];
-            if (reg.Marching) step = (int)((long)step * Config.MarchBoost / Fix.OneRaw);
-            int dist = Isqrt(anchorDist2);
-
-            int dirX, dirY;
-            bool wait;
-            if (Map.SegmentClear(reg.AnchorX, reg.AnchorY, reg.TargetX, reg.TargetY))
-            {
-                dirX = dist > 0 ? (int)(toTargetX * Fix.OneRaw / dist) : 0;
-                dirY = dist > 0 ? (int)(toTargetY * Fix.OneRaw / dist) : 0;
-
-                // Do not run away from the soldiers: wait while the body of the regiment
-                // is well behind the anchor.
-                long lagX = (long)reg.CentroidX - reg.AnchorX;
-                long lagY = (long)reg.CentroidY - reg.AnchorY;
-                long lead = Config.AnchorLeadLimit;
-                long cx = (long)reg.TargetX - reg.CentroidX;
-                long cy = (long)reg.TargetY - reg.CentroidY;
-                wait = lagX * lagX + lagY * lagY > lead * lead && cx * cx + cy * cy > anchorDist2;
-            }
-            else
-            {
-                FlowField field = _flow.Get(reg.TargetCell);
-                int anchorCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
-                byte d = field.Direction[anchorCell];
-                if (d == FlowField.NoDirection)
-                {
-                    // No route. Stop here rather than walk into a wall forever.
-                    reg.TargetX = reg.AnchorX;
-                    reg.TargetY = reg.AnchorY;
-                    reg.TargetCell = anchorCell;
-                    reg.Arrived = true;
-                    if (reg.Mode == RegimentMode.Move) reg.Mode = RegimentMode.Hold;
-                    return;
-                }
-                dirX = FlowField.DirX[d];
-                dirY = FlowField.DirY[d];
-                reg.Routing = true;
-                reg.AnchorRouteCost = field.Cost[anchorCell];
-
-                // Same idea as above, measured along the route instead of in a straight
-                // line: wait while the body of the regiment has further still to walk.
-                int centroidCost = field.Cost[Map.CellIndexOf(reg.CentroidX, reg.CentroidY)];
-                wait = centroidCost != FlowField.Unreached
-                    && centroidCost - reg.AnchorRouteCost > RouteCost(Config.AnchorLeadLimit);
-            }
-
-            // An attack-moving regiment stops to fight.
-            if (reg.Mode == RegimentMode.AttackMove && reg.EngagedCount > 0) return;
-            if (wait) return;
-
-            if (dist <= step)
-            {
-                reg.VelX = reg.TargetX - reg.AnchorX;
-                reg.VelY = reg.TargetY - reg.AnchorY;
-                reg.AnchorX = reg.TargetX;
-                reg.AnchorY = reg.TargetY;
-                reg.Arrived = true;
-                reg.Routing = false;
-                if (reg.Mode == RegimentMode.Move) reg.Mode = RegimentMode.Hold;
-                return;
-            }
-
-            bool faceIt = dist > (2 << Fix.FractionalBits);     // ignore the last wobble before arrival
-
-            reg.VelX = (int)((long)dirX * step / Fix.OneRaw);
-            reg.VelY = (int)((long)dirY * step / Fix.OneRaw);
-            reg.AnchorX += reg.VelX;
-            reg.AnchorY += reg.VelY;
-            if (faceIt)
-            {
-                reg.WantFaceX = dirX;
-                reg.WantFaceY = dirY;
-            }
         }
 
         private void TurnFormation(ref Regiment reg)
@@ -255,12 +193,6 @@ namespace Warhost.Sim
                 out reg.FaceX, out reg.FaceY);
         }
 
-        /// <summary>A straight-line distance (raw Fix) expressed in flow-field cost.</summary>
-        private int RouteCost(int distance)
-        {
-            return (int)((long)distance * FlowField.StraightCost >> Map.CellShift);
-        }
-
         /// <summary>
         /// Fluid formations: the point inside the regiment's outline nearest to a
         /// position. A position already inside comes back unchanged.
@@ -272,8 +204,9 @@ namespace Warhost.Sim
         {
             long dx = (long)px - reg.AnchorX, dy = (long)py - reg.AnchorY;
             long rightX = -reg.FaceY, rightY = reg.FaceX;
-            long ahead = (dx * reg.FaceX + dy * reg.FaceY) / Fix.OneRaw;
-            long across = (dx * rightX + dy * rightY) / Fix.OneRaw;
+            // Measured from the outline's own centre, which may sit behind and beside the anchor.
+            long ahead = (dx * reg.FaceX + dy * reg.FaceY) / Fix.OneRaw + reg.Trail;
+            long across = (dx * rightX + dy * rightY) / Fix.OneRaw - reg.Side;
 
             long halfDepth = (long)reg.Rows * Config.SlotSpacing / 2;
             long halfWidth = (long)reg.Columns * Config.SlotSpacing / 2;
@@ -294,6 +227,8 @@ namespace Warhost.Sim
                 y = py;
                 return;
             }
+            u -= reg.Trail;
+            v += reg.Side;
             x = reg.AnchorX + (int)((reg.FaceX * u + rightX * v) / Fix.OneRaw);
             y = reg.AnchorY + (int)((reg.FaceY * u + rightY * v) / Fix.OneRaw);
         }
@@ -310,8 +245,8 @@ namespace Warhost.Sim
             }
 
             long half = Config.SlotSpacing / 2;
-            long lateral = lateral2 * half;
-            long forward = forward2 * half;
+            long lateral = lateral2 * half + reg.Side;
+            long forward = forward2 * half - reg.Trail;
             // Right of the facing direction, with y pointing down the screen.
             long rightX = -reg.FaceY, rightY = reg.FaceX;
             x = reg.AnchorX + (int)((rightX * lateral + reg.FaceX * forward) / Fix.OneRaw);

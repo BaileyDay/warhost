@@ -97,6 +97,8 @@ namespace Warhost.Sim
         // Engagement
         public int EngageRange;
         public int HoldEngageRange;
+        /// <summary>An attack-moving regiment goes after an enemy regiment it can see within this distance.</summary>
+        public int PursueRange;
         public int HoldLeash;
 
         // Facing

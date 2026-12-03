@@ -61,6 +61,7 @@ namespace Warhost.Sim
 
                 c.EngageRange = Number(root, "engageRange").Raw;
                 c.HoldEngageRange = Number(root, "holdEngageRange").Raw;
+                c.PursueRange = Number(root, "pursueRange").Raw;
                 c.HoldLeash = Number(root, "holdLeash").Raw;
 
                 c.AwarenessRange = Number(root, "awarenessRange").Raw;

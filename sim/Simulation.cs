@@ -15,7 +15,7 @@ namespace Warhost.Sim
     /// </summary>
     public sealed partial class Simulation
     {
-        public const int MaxTeams = 4;
+        public const int MaxTeams = 8;
 
         public readonly SimConfig Config;
         public readonly MapGrid Map;
@@ -102,7 +102,12 @@ namespace Warhost.Sim
                 scenario.MapWidth > 0 ? scenario.MapWidth : config.MapWidthUnits,
                 scenario.MapHeight > 0 ? scenario.MapHeight : config.MapHeightUnits,
                 config.CellSizeUnits, blocked);
-            _flow = new FlowFieldCache(Map, config.FlowFieldCacheSize);
+            // A flow field costs five bytes a cell. On a very large map keep fewer of them,
+            // so the cache stays within about 60 MB whatever the map size.
+            int fields = 12000000 / Map.CellCount;
+            if (fields < 8) fields = 8;
+            if (fields > config.FlowFieldCacheSize) fields = config.FlowFieldCacheSize;
+            _flow = new FlowFieldCache(Map, fields);
             _rng = new SimRng(scenario.Seed);
 
             int n = config.SoldierCapacity;
@@ -134,6 +139,7 @@ namespace Warhost.Sim
             _lastHitFromX = new int[n]; _lastHitFromY = new int[n];
 
             _regs = new Regiment[config.RegimentCapacity];
+            InitPaths();
 
             _unitSpeed = new int[config.Units.Length];
             _unitMarchSpeed = new int[config.Units.Length];
@@ -224,13 +230,17 @@ namespace Warhost.Sim
         public int DeathCount { get { return _deathCount; } }
         public ReadOnlySpan<int> DeathX { get { return _deathX; } }
         public ReadOnlySpan<int> DeathY { get { return _deathY; } }
+        public ReadOnlySpan<int> DeathFromX { get { return _deathFromX; } }
+        public ReadOnlySpan<int> DeathFromY { get { return _deathFromY; } }
         public ReadOnlySpan<byte> DeathTeam { get { return _deathTeam; } }
+        public ReadOnlySpan<byte> DeathUnit { get { return _deathUnit; } }
 
         /// <summary>Blows that landed this tick. At most one per soldier, so never more than Capacity.</summary>
         public int HitCount { get { return _hitCount; } }
         /// <summary>Where the soldier who was struck stood.</summary>
         public ReadOnlySpan<int> HitX { get { return _hitX; } }
         public ReadOnlySpan<int> HitY { get { return _hitY; } }
+        public ReadOnlySpan<byte> HitUnit { get { return _hitUnit; } }
         /// <summary>Vector from the attacker to the victim (not unit length): the way the blow travelled.</summary>
         public ReadOnlySpan<int> HitFromX { get { return _hitFromX; } }
         public ReadOnlySpan<int> HitFromY { get { return _hitFromY; } }
@@ -375,7 +385,13 @@ namespace Warhost.Sim
                     reg.TargetX = x;
                     reg.TargetY = y;
                     reg.TargetCell = cell;
+                    reg.GoalX = x;
+                    reg.GoalY = y;
+                    reg.Pursuing = false;
                     reg.Arrived = false;
+                    reg.WayCount = 0;           // a new route is worked out when it next moves
+                    reg.WayIndex = 0;
+                    reg.WaitTicks = 0;
                     reg.Mode = c.Type == CommandType.AttackMove ? RegimentMode.AttackMove : RegimentMode.Move;
                     break;
                 }
@@ -383,7 +399,12 @@ namespace Warhost.Sim
                     reg.TargetX = reg.AnchorX;
                     reg.TargetY = reg.AnchorY;
                     reg.TargetCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
+                    reg.GoalX = reg.AnchorX;
+                    reg.GoalY = reg.AnchorY;
+                    reg.Pursuing = false;
                     reg.Arrived = true;
+                    reg.WayCount = 0;
+                    reg.WayIndex = 0;
                     reg.Mode = RegimentMode.Hold;
                     break;
                 case CommandType.SetFormation:
@@ -476,6 +497,8 @@ namespace Warhost.Sim
             reg.TargetX = reg.AnchorX;
             reg.TargetY = reg.AnchorY;
             reg.TargetCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
+            reg.GoalX = reg.AnchorX;
+            reg.GoalY = reg.AnchorY;
             reg.CentroidX = reg.AnchorX;
             reg.CentroidY = reg.AnchorY;
             reg.MinX = reg.MaxX = reg.AnchorX;
@@ -569,6 +592,18 @@ namespace Warhost.Sim
                 h = HashInt(h, reg.WantFaceX); h = HashInt(h, reg.WantFaceY);
                 h = HashInt(h, reg.TargetX); h = HashInt(h, reg.TargetY);
                 h = HashInt(h, reg.TargetCell);
+                h = HashInt(h, reg.WayCount | (reg.WayIndex << 8) | (reg.WaitTicks << 16));
+                h = HashInt(h, reg.WidthColumns);
+                h = HashInt(h, reg.Side);
+                h = HashInt(h, reg.Trail);
+                h = HashInt(h, reg.GoalX);
+                h = HashInt(h, reg.GoalY);
+                h = HashInt(h, reg.Pursuing ? 1 : 0);
+                for (int w = reg.WayIndex; w < reg.WayCount; w++)
+                {
+                    h = HashInt(h, _wayX[r * MaxWaypoints + w]);
+                    h = HashInt(h, _wayY[r * MaxWaypoints + w]);
+                }
                 h = HashInt(h, reg.EngagedCount);
                 h = HashInt(h, reg.FocusX); h = HashInt(h, reg.FocusY);
             }

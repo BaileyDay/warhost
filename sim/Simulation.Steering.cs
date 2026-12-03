@@ -13,6 +13,12 @@ namespace Warhost.Sim
         private const int GoalBuilding = 3;
         private const int GoalJoin = 4;
 
+        /// <summary>Further than this (4 m, squared) outside a fluid formation, a soldier heads for a place of its own in it.</summary>
+        private const long FarOutside2 = (4L << Fix.FractionalBits) * (4L << Fix.FractionalBits);
+
+        /// <summary>Within this clearance of a wall (two and a half cells), a moving soldier leans away from it.</summary>
+        private const int WallShy = 25;
+
         /// <summary>Below this distance (about 0.001 units) a soldier counts as "there".</summary>
         private const int ArriveEpsilon = 64;
 
@@ -32,8 +38,8 @@ namespace Warhost.Sim
             int comfort = cfg.FluidComfort;
             // How far the neighbour loop needs to look: for blocking, and in a fluid formation for easing apart.
             long nearRange2 = fluid && comfort > blockRange ? (long)comfort * comfort : blockRange2;
+            bool anyTerrain = Map.BlockedCount > 0;
             int focusStop = 2 << Fix.FractionalBits;
-            int routeAhead = RouteCost(cfg.AnchorLeadLimit);
             // Within about 8 degrees of straight ahead counts as "dead ahead".
             const int DeadAhead = 9000;
 
@@ -57,7 +63,19 @@ namespace Warhost.Sim
                 // Where this soldier belongs in the formation: its own slot, or in a fluid
                 // formation the nearest point inside the outline (itself, if already inside).
                 int slotX, slotY;
-                if (fluid) ShapePoint(ref reg, px, py, out slotX, out slotY);
+                if (fluid)
+                {
+                    ShapePoint(ref reg, px, py, out slotX, out slotY);
+                    long ox = (long)slotX - px, oy = (long)slotY - py;
+                    if (ox * ox + oy * oy > FarOutside2)
+                    {
+                        // A long way outside (catching up after a gap, or the regiment has
+                        // just re-formed somewhere else): make for a place of its own in
+                        // the formation, so arrivals fill the whole outline at once instead
+                        // of piling up at its nearest edge and spreading from there.
+                        SlotPosition(ref reg, _ordinal[i], out slotX, out slotY);
+                    }
+                }
                 else SlotPosition(ref reg, _ordinal[i], out slotX, out slotY);
 
                 // ---- 1. what is this soldier trying to reach? ---------------------------
@@ -140,6 +158,8 @@ namespace Warhost.Sim
                 // Not when queueing along a route: there everyone wants the same spot, and
                 // pushing would crush the front of the queue.
                 bool shoulderThrough = false;
+                // Walking the regiment's route on its own, out of sight of its place in the formation.
+                bool onRoute = false;
 
                 if (goalDist > ArriveEpsilon)
                 {
@@ -152,48 +172,31 @@ namespace Warhost.Sim
                         if (!Map.SegmentClear(px, py, goalX, goalY))
                         {
                             // Follow the route to wherever the regiment is, or is going.
-                            FlowField field = _flow.Get(reg.TargetCell);
-                            byte d = field.Direction[(py >> shift) * width + (px >> shift)];
-                            if (d != FlowField.NoDirection)
+                            if (_flow.Sample(_flow.Get(reg.TargetCell), px, py, out int routeX, out int routeY))
                             {
-                                dirX = FlowField.DirX[d];
-                                dirY = FlowField.DirY[d];
+                                dirX = routeX;
+                                dirY = routeY;
                             }
                             want = speed;
                         }
                     }
                     else if (goalKind == GoalSlot)
                     {
-                        if (reg.Routing)
-                        {
-                            // The regiment is going around terrain. Forget the slot and
-                            // walk the route, but do not get far ahead of the anchor.
-                            FlowField field = _flow.Get(reg.TargetCell);
-                            int cell = (py >> shift) * width + (px >> shift);
-                            byte d = field.Direction[cell];
-                            if (d != FlowField.NoDirection && field.Cost[cell] > reg.AnchorRouteCost - routeAhead)
-                            {
-                                dirX = FlowField.DirX[d];
-                                dirY = FlowField.DirY[d];
-                                want = speed;
-                            }
-                        }
-                        else if (Map.SegmentClear(px, py, slotX, slotY))
+                        if (Map.SegmentClear(px, py, slotX, slotY))
                         {
                             want = goalDist < speed ? goalDist : speed;
                             shoulderThrough = true;
                         }
                         else
                         {
-                            // The slot is behind terrain: follow the regiment's route instead.
-                            FlowField field = _flow.Get(reg.TargetCell);
-                            byte d = field.Direction[(py >> shift) * width + (px >> shift)];
-                            if (d != FlowField.NoDirection)
+                            // Its place is behind terrain: follow the route the regiment is on.
+                            if (_flow.Sample(_flow.Get(reg.TargetCell), px, py, out int routeX, out int routeY))
                             {
-                                dirX = FlowField.DirX[d];
-                                dirY = FlowField.DirY[d];
+                                dirX = routeX;
+                                dirY = routeY;
                             }
                             want = speed;
+                            onRoute = true;
                         }
                     }
                     else
@@ -209,7 +212,36 @@ namespace Warhost.Sim
                 // regiment, plus a pull back toward the outline if it has strayed outside.
                 // Friends do not block it (they flow round each other), enemies still do.
                 bool flowing = false;
-                if (fluid && goalKind == GoalSlot && !reg.Routing && (goalDist <= ArriveEpsilon || shoulderThrough))
+                if (fluid && goalKind == GoalSlot && onRoute)
+                {
+                    flowing = true;         // friends do not block someone finding their own way round
+                }
+                else if (fluid && goalKind == GoalSlot && goalDist <= ArriveEpsilon && (reg.VelX != 0 || reg.VelY != 0)
+                    && !Map.SegmentClear(px, py, reg.AnchorX, reg.AnchorY))
+                {
+                    // Inside the outline on paper, but there is terrain between this soldier
+                    // and the head of the regiment (the outline has swung across a wall, or
+                    // the column has turned a corner). Marching in step would walk it into
+                    // the wall: follow the route instead until the regiment is in sight again.
+                    if (_flow.Sample(_flow.Get(reg.TargetCell), px, py, out int routeX, out int routeY))
+                    {
+                        dirX = routeX;
+                        dirY = routeY;
+                        want = speed;
+                    }
+                    flowing = true;
+                }
+                else if (reg.Loose && anyTerrain && goalKind == GoalSlot && goalDist <= ArriveEpsilon
+                    && LooseDetour(ref reg, px, py, out int roundX, out int roundY))
+                {
+                    // Marching loose, in its place, and about to walk into rock or woods:
+                    // go round by itself instead of in step, and catch up afterwards.
+                    dirX = roundX;
+                    dirY = roundY;
+                    want = speed;
+                    flowing = true;
+                }
+                else if (fluid && goalKind == GoalSlot && (goalDist <= ArriveEpsilon || shoulderThrough))
                 {
                     long wantX = reg.VelX, wantY = reg.VelY;
                     if (goalDist > ArriveEpsilon)
@@ -351,6 +383,35 @@ namespace Warhost.Sim
                         long slide = (long)(want - allowed) * cfg.SlideFactor / Fix.OneRaw;
                         vx += tx * slide / Fix.OneRaw;
                         vy += ty * slide / Fix.OneRaw;
+                    }
+                }
+
+                // Keep off walls. A soldier moving within a couple of cells of rock or woods
+                // leans away from it, more the closer it is, so marching troops round a
+                // corner rather than scraping along it. Not when it is going for an enemy
+                // or a building, which may well be right against a wall.
+                if (anyTerrain && goalKind != GoalEnemy && goalKind != GoalBuilding && (vx != 0 || vy != 0))
+                {
+                    int cellX = px >> shift, cellY = py >> shift;
+                    int clearance = Map.ClearanceOfCell(cellX, cellY);
+                    if (clearance < WallShy)
+                    {
+                        long awayX = Map.ClearanceOfCell(cellX + 1, cellY) - Map.ClearanceOfCell(cellX - 1, cellY);
+                        long awayY = Map.ClearanceOfCell(cellX, cellY + 1) - Map.ClearanceOfCell(cellX, cellY - 1);
+                        int slope = Isqrt(awayX * awayX + awayY * awayY);
+                        if (slope > 0)
+                        {
+                            long lean = (long)speed * (WallShy - clearance) * 7 / (WallShy * 10);
+                            vx += awayX * lean / slope;
+                            vy += awayY * lean / slope;
+                            long v2 = vx * vx + vy * vy;
+                            if (v2 > (long)speed * speed)
+                            {
+                                int v = Isqrt(v2);
+                                vx = vx * speed / v;
+                                vy = vy * speed / v;
+                            }
+                        }
                     }
                 }
 

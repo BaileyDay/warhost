@@ -4,37 +4,43 @@ using Warhost.Sim;
 namespace Warhost.View
 {
     /// <summary>
-    /// Blood: a spray of droplets whenever a blow lands, and stains on the ground that
-    /// stay for the rest of the battle. Built from the EffectBlocks pack (the droplet
-    /// mesh and motion from its blood splash, the stain pictures from its decals).
-    ///
-    /// The pack's own splash scene is one particle system, one light and one decal per
-    /// splash, which is fine for a handful and hopeless for hundreds of blows a second.
-    /// So there is a single particle system here that every blow feeds droplets into,
-    /// and the stains are flat squares in two MultiMeshes.
-    ///
-    /// View only. It listens to what the sim reports and changes nothing in it.
+    /// High-volume arterial blood sprays and permanent ground pools:
+    /// - Rich dark crimson for Humans & Elves; dark green-black ichor for Orcs
+    /// - Explosive high-arc elongated droplets flying out on every landed blow and kill
+    /// - Expanding ground blood pools that seep out under fallen bodies
+    /// View only. Never writes to sim state.
     /// </summary>
     public partial class BloodLayer : Node3D
     {
-        private const string SplashScene = "res://PolyBlocks/EffectBlocks/assets/splash/blood_splash.tscn";
         private const string StainFolder = "res://PolyBlocks/EffectBlocks/source_files/textures/decals/";
         private static readonly string[] StainTextures = { "decal_bloodsplash_1.png", "decal_bloodsplash_2.png" };
 
-        private const int DropletBudget = 8192;         // most droplets in the air at once
-        private const int DropletsPerFrame = 600;       // most to launch in one frame
-        private const int DropletsPerHit = 5;
-        private const int DropletsPerDeath = 14;
-        private const float DropletRange = 260f;        // camera further than this: too small to see
-        private const int FirstStainCapacity = 4096;
-        private const int StainLimit = 60000;           // per picture. Deaths always stain, blows stop at half this.
-        private const float StainChancePerHit = 0.12f;
+        private const int StainFloatsPerInstance = 16;  // 12 transform + 4 color
+        private const int DropletBudget = 16384;
+        private const int DropletsPerFrame = 1800;
+        // Kept low on purpose (the owner found 12 and 36 "a fountain"): a few drops off a
+        // blow, a short burst on a kill, and none of it thrown much above the wound.
+        private const int DropletsPerHit = 3;
+        private const int DropletsPerDeath = 10;
+        private const float DropletRange = 360f;
 
-        /// <summary>When off: no droplets, and the stains are hidden (they are still recorded).</summary>
+        private const int FirstStainCapacity = 4096;
+        private const int StainLimit = 60000;
+        private const float StainChancePerHit = 0.28f;
+        private const int MaxGrowingPools = 256;
+
+        // Vivid wet blood palettes: Humans/Elves = rich arterial crimson, Orcs = dark green-black ichor.
+        private static readonly Color CrimsonSpray = new Color(0.66f, 0.015f, 0.02f);
+        private static readonly Color CrimsonStain = new Color(0.58f, 0.04f, 0.04f);
+        private static readonly Color OrcIchorSpray = new Color(0.08f, 0.28f, 0.05f);
+        private static readonly Color OrcIchorStain = new Color(0.08f, 0.24f, 0.06f);
+
+        /// <summary>When off: no droplets, and the stains are hidden (still recorded).</summary>
         public bool Enabled = true;
 
-        private GpuParticles3D? _droplets;
-        private int _launchedThisFrame;
+        private GpuParticles3D? _crimsonDroplets;
+        private GpuParticles3D? _orcDroplets;
+        private int _launchedDropletsThisFrame;
         private readonly System.Random _random = new System.Random(7);
 
         private readonly MultiMesh?[] _stainMeshes = new MultiMesh?[StainTextures.Length];
@@ -43,92 +49,101 @@ namespace Warhost.View
         private readonly int[] _stainCapacity = new int[StainTextures.Length];
         private Aabb _bounds;
 
+        private struct GrowingPool
+        {
+            public bool Active;
+            public int MeshIndex;
+            public int InstanceIndex;
+            public Vector3 Pos;
+            public float Yaw;
+            public float TargetSize;
+            public float Age;
+        }
+
+        private readonly GrowingPool[] _growing = new GrowingPool[MaxGrowingPools];
+        private int _growingCursor;
+
         public int StainCount { get { return _stainCounts[0] + _stainCounts[1]; } }
 
         public void Build(float mapWidth, float mapHeight)
         {
             foreach (Node child in GetChildren()) child.QueueFree();
-            _bounds = new Aabb(new Vector3(-10f, -1f, -10f), new Vector3(mapWidth + 20f, 12f, mapHeight + 20f));
+            for (int i = 0; i < _growing.Length; i++) _growing[i].Active = false;
+            _bounds = new Aabb(new Vector3(-10f, -1f, -10f), new Vector3(mapWidth + 20f, 20f, mapHeight + 20f));
 
-            BuildDroplets();
+            _crimsonDroplets = BuildDropletEmitter("CrimsonDroplets", CrimsonSpray);
+            _orcDroplets = BuildDropletEmitter("OrcIchorDroplets", OrcIchorSpray);
             for (int n = 0; n < StainTextures.Length; n++) BuildStains(n);
         }
 
-        private void BuildDroplets()
+        private GpuParticles3D BuildDropletEmitter(string name, Color albedo)
         {
-            _droplets = null;
-            if (!ResourceLoader.Exists(SplashScene))
+            ParticleProcessMaterial motion = new ParticleProcessMaterial
             {
-                GD.PushWarning("Blood: " + SplashScene + " is missing, so there will be no droplets.");
-                return;
-            }
+                Gravity = new Vector3(0f, -16.5f, 0f),
+                ScaleMin = 0.45f,
+                ScaleMax = 1.35f,
+                ParticleFlagAlignY = true,
+            };
 
-            // Borrow the droplet shape and its motion from the pack's splash, then leave
-            // the splash itself unused.
-            Node splash = GD.Load<PackedScene>(SplashScene).Instantiate();
-            Mesh? shape = null;
-            ParticleProcessMaterial? motion = null;
-            if (splash is GpuParticles3D source)
+            StandardMaterial3D dropMat = new StandardMaterial3D
             {
-                shape = source.DrawPass1;
-                motion = source.ProcessMaterial as ParticleProcessMaterial;
-            }
-            splash.Free();
-            if (shape == null || motion == null)
-            {
-                GD.PushWarning("Blood: the pack's splash scene is not laid out as expected, so there will be no droplets.");
-                return;
-            }
+                AlbedoColor = albedo,
+                Roughness = 0.18f,
+                Metallic = 0.04f,
+            };
 
-            motion = (ParticleProcessMaterial)motion.Duplicate();
-            motion.Gravity = new Vector3(0f, -11f, 0f);     // the pack's droplets float; these fall
-            motion.ScaleMin = 0.045f;
-            motion.ScaleMax = 0.10f;
-            motion.Color = new Color(0.55f, 0.02f, 0.04f);
-
-            _droplets = new GpuParticles3D
+            // Sleek elongated blood streak aligned along velocity so arterial sprays read clearly from above.
+            SphereMesh shape = new SphereMesh
             {
-                Name = "Droplets",
+                Radius = 0.048f,
+                Height = 0.24f,
+                RadialSegments = 5,
+                Rings = 2,
+            };
+
+            GpuParticles3D emitter = new GpuParticles3D
+            {
+                Name = name,
                 Amount = DropletBudget,
-                Lifetime = 0.75,
+                Lifetime = 0.85,
                 OneShot = false,
-                Emitting = false,           // nothing comes out by itself: every droplet is launched by hand
+                Emitting = false,
                 Explosiveness = 0f,
                 LocalCoords = false,
                 ProcessMaterial = motion,
                 DrawPass1 = shape,
+                MaterialOverride = dropMat,
                 VisibilityAabb = _bounds,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             };
-            AddChild(_droplets);
+            AddChild(emitter);
+            return emitter;
         }
 
         private void BuildStains(int n)
         {
             _stainCounts[n] = 0;
             _stainCapacity[n] = FirstStainCapacity;
-            _stainBuffers[n] = new float[FirstStainCapacity * 12];
+            _stainBuffers[n] = new float[FirstStainCapacity * StainFloatsPerInstance];
             _stainMeshes[n] = null;
 
             string path = StainFolder + StainTextures[n];
-            if (!ResourceLoader.Exists(path))
-            {
-                GD.PushWarning("Blood: " + path + " is missing, so that stain will not be drawn.");
-                return;
-            }
+            if (!ResourceLoader.Exists(path)) return;
 
             StandardMaterial3D material = new StandardMaterial3D
             {
                 AlbedoTexture = GD.Load<Texture2D>(path),
-                AlbedoColor = new Color(0.62f, 0.10f, 0.08f),
+                VertexColorUseAsAlbedo = true,
+                VertexColorIsSrgb = true,
                 Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                Roughness = 0.55f,
-                // Drawn just above the grass and never fighting it for depth.
+                Roughness = 0.35f,
                 RenderPriority = 1,
             };
             MultiMesh mesh = new MultiMesh
             {
                 TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
                 Mesh = new PlaneMesh { Size = Vector2.One },
                 InstanceCount = FirstStainCapacity,
                 VisibleInstanceCount = 0,
@@ -144,39 +159,76 @@ namespace Warhost.View
             });
         }
 
-        /// <summary>
-        /// Call once per sim tick, right after it. cameraDistance is how far the camera
-        /// is from what it is looking at: droplets are skipped when too far to be seen.
-        /// </summary>
+        private static Color StainColorForUnit(int unit) { return unit == 1 ? OrcIchorStain : CrimsonStain; }
+
+        /// <summary>Called by GoreLayer when a flying body part bounces on the grass.</summary>
+        public void AddBounceStain(Vector3 at, int unit)
+        {
+            if (!Enabled || StainCount >= StainLimit) return;
+            AddStain(at, Range(0.55f, 1.15f), StainColorForUnit(unit), grow: false);
+        }
+
         public void Collect(Simulation sim, float cameraDistance)
         {
-            bool droplets = Enabled && _droplets != null && cameraDistance < DropletRange;
+            bool particles = Enabled && _crimsonDroplets != null && _orcDroplets != null && cameraDistance < DropletRange;
+            var hitUnits = sim.HitUnit;
+            var deathUnits = sim.DeathUnit;
+            var deathFromX = sim.DeathFromX;
+            var deathFromY = sim.DeathFromY;
 
             for (int h = 0; h < sim.HitCount; h++)
             {
                 Vector3 at = FixView.ToGround(sim.HitX[h], sim.HitY[h]);
                 Vector3 blow = new Vector3(sim.HitFromX[h], 0f, sim.HitFromY[h]);
                 blow = blow.LengthSquared() > 0f ? blow.Normalized() : Vector3.Right;
+                int unit = hitUnits[h];
 
-                if (droplets) Spray(at, blow, DropletsPerHit, 1f);
+                if (particles) Spray(unit == 1 ? _orcDroplets! : _crimsonDroplets!, at, blow, DropletsPerHit, 1.0f);
+
                 if (_random.NextDouble() < StainChancePerHit && StainCount < StainLimit)
                 {
-                    // Flung a little past the victim, the way the blow went.
-                    AddStain(at + blow * Range(0.2f, 0.9f), Range(0.5f, 1.0f));
+                    AddStain(at + blow * Range(0.3f, 1.6f), Range(0.55f, 1.25f), StainColorForUnit(unit), grow: false);
                 }
             }
 
             for (int d = 0; d < sim.DeathCount; d++)
             {
                 Vector3 at = FixView.ToGround(sim.DeathX[d], sim.DeathY[d]);
-                if (droplets) Spray(at, Vector3.Zero, DropletsPerDeath, 1.25f);
-                AddStain(at + new Vector3(Range(-0.3f, 0.3f), 0f, Range(-0.3f, 0.3f)), Range(1.3f, 2.4f));
+                Vector3 blow = new Vector3(deathFromX[d], 0f, deathFromY[d]);
+                blow = blow.LengthSquared() > 0f ? blow.Normalized() : Vector3.Zero;
+                int unit = deathUnits[d];
+
+                if (particles) Spray(unit == 1 ? _orcDroplets! : _crimsonDroplets!, at, blow, DropletsPerDeath, 1.2f);
+                AddStain(at + new Vector3(Range(-0.25f, 0.25f), 0f, Range(-0.25f, 0.25f)),
+                    Range(1.7f, 3.1f), StainColorForUnit(unit), grow: true);
             }
         }
 
         public override void _Process(double delta)
         {
-            _launchedThisFrame = 0;
+            _launchedDropletsThisFrame = 0;
+
+            float dt = (float)delta;
+            for (int i = 0; i < _growing.Length; i++)
+            {
+                if (!_growing[i].Active) continue;
+                ref GrowingPool g = ref _growing[i];
+                g.Age += dt;
+                float t = Mathf.Clamp(g.Age / 1.8f, 0f, 1f);
+                float eased = 1f - (1f - t) * (1f - t);
+                float size = g.TargetSize * Mathf.Lerp(0.32f, 1.0f, eased);
+
+                MultiMesh? mesh = _stainMeshes[g.MeshIndex];
+                if (mesh != null && g.InstanceIndex < _stainCounts[g.MeshIndex])
+                {
+                    Basis basis = new Basis(Vector3.Up, g.Yaw) * Basis.FromScale(new Vector3(size, 1f, size));
+                    Transform3D tr = new Transform3D(basis, g.Pos);
+                    WriteStainTransform(_stainBuffers[g.MeshIndex], g.InstanceIndex * StainFloatsPerInstance, tr);
+                    mesh.SetInstanceTransform(g.InstanceIndex, tr);
+                }
+                if (t >= 1f) g.Active = false;
+            }
+
             for (int n = 0; n < _stainMeshes.Length; n++)
             {
                 MultiMesh? mesh = _stainMeshes[n];
@@ -184,23 +236,24 @@ namespace Warhost.View
             }
         }
 
-        /// <summary>Launches droplets from chest height, thrown the way the blow went and upward.</summary>
-        private void Spray(Vector3 ground, Vector3 blow, int count, float force)
+        private void Spray(GpuParticles3D emitter, Vector3 ground, Vector3 blow, int count, float force)
         {
             const uint flags = (uint)(GpuParticles3D.EmitFlags.Position | GpuParticles3D.EmitFlags.Velocity);
             for (int n = 0; n < count; n++)
             {
-                if (_launchedThisFrame >= DropletsPerFrame) return;
-                _launchedThisFrame++;
+                if (_launchedDropletsThisFrame >= DropletsPerFrame) return;
+                _launchedDropletsThisFrame++;
 
-                Vector3 from = ground + new Vector3(Range(-0.15f, 0.15f), Range(0.7f, 1.25f), Range(-0.15f, 0.15f));
-                Vector3 velocity = blow * Range(0.8f, 3.2f)
-                    + new Vector3(Range(-1.4f, 1.4f), Range(1.6f, 4.6f), Range(-1.4f, 1.4f));
-                _droplets!.EmitParticle(new Transform3D(Basis.Identity, from), velocity * force, Colors.White, Colors.White, flags);
+                Vector3 from = ground + new Vector3(Range(-0.20f, 0.20f), Range(0.65f, 1.35f), Range(-0.20f, 0.20f));
+                // Mostly carried along the line of the blow, with a little lift: about a
+                // hand's height above the wound at most, then it falls.
+                Vector3 velocity = blow * Range(1.0f, 3.4f)
+                    + new Vector3(Range(-1.1f, 1.1f), Range(0.6f, 2.4f), Range(-1.1f, 1.1f));
+                emitter.EmitParticle(new Transform3D(Basis.Identity, from), velocity * force, Colors.White, Colors.White, flags);
             }
         }
 
-        private void AddStain(Vector3 at, float size)
+        private void AddStain(Vector3 at, float size, Color color, bool grow)
         {
             int n = _random.Next(StainTextures.Length);
             MultiMesh? mesh = _stainMeshes[n];
@@ -208,27 +261,53 @@ namespace Warhost.View
 
             if (_stainCounts[n] == _stainCapacity[n])
             {
-                // Changing a MultiMesh's size empties it, so it is refilled from the copy.
                 _stainCapacity[n] *= 2;
-                System.Array.Resize(ref _stainBuffers[n], _stainCapacity[n] * 12);
+                System.Array.Resize(ref _stainBuffers[n], _stainCapacity[n] * StainFloatsPerInstance);
                 mesh.InstanceCount = _stainCapacity[n];
                 mesh.Buffer = _stainBuffers[n];
             }
 
             float yaw = Range(0f, Mathf.Tau);
-            // Each a hair higher than the last few, so overlapping stains do not flicker.
             float height = 0.03f + (_stainCounts[n] % 16) * 0.002f;
-            Basis basis = new Basis(Vector3.Up, yaw) * Basis.FromScale(new Vector3(size, 1f, size));
-            Transform3D t = new Transform3D(basis, new Vector3(at.X, height, at.Z));
+            float startSize = grow ? size * 0.32f : size;
+            Vector3 pos = new Vector3(at.X, height, at.Z);
+            Basis basis = new Basis(Vector3.Up, yaw) * Basis.FromScale(new Vector3(startSize, 1f, startSize));
+            Transform3D t = new Transform3D(basis, pos);
 
+            int idx = _stainCounts[n];
+            int o = idx * StainFloatsPerInstance;
             float[] buffer = _stainBuffers[n];
-            int o = _stainCounts[n] * 12;
+            WriteStainTransform(buffer, o, t);
+            buffer[o + 12] = color.R;
+            buffer[o + 13] = color.G;
+            buffer[o + 14] = color.B;
+            buffer[o + 15] = 1f;
+
+            mesh.SetInstanceTransform(idx, t);
+            mesh.SetInstanceColor(idx, color);
+            _stainCounts[n]++;
+
+            if (grow)
+            {
+                _growing[_growingCursor] = new GrowingPool
+                {
+                    Active = true,
+                    MeshIndex = n,
+                    InstanceIndex = idx,
+                    Pos = pos,
+                    Yaw = yaw,
+                    TargetSize = size,
+                    Age = 0f,
+                };
+                _growingCursor = (_growingCursor + 1) % MaxGrowingPools;
+            }
+        }
+
+        private static void WriteStainTransform(float[] buffer, int o, Transform3D t)
+        {
             buffer[o + 0] = t.Basis.X.X; buffer[o + 1] = t.Basis.Y.X; buffer[o + 2] = t.Basis.Z.X; buffer[o + 3] = t.Origin.X;
             buffer[o + 4] = t.Basis.X.Y; buffer[o + 5] = t.Basis.Y.Y; buffer[o + 6] = t.Basis.Z.Y; buffer[o + 7] = t.Origin.Y;
             buffer[o + 8] = t.Basis.X.Z; buffer[o + 9] = t.Basis.Y.Z; buffer[o + 10] = t.Basis.Z.Z; buffer[o + 11] = t.Origin.Z;
-
-            mesh.SetInstanceTransform(_stainCounts[n], t);
-            _stainCounts[n]++;
         }
 
         private float Range(float min, float max)

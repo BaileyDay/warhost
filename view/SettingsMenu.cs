@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Warhost.Sim;
 
 namespace Warhost.View
 {
@@ -12,6 +13,8 @@ namespace Warhost.View
     {
         public event Action? Changed;
         public event Action? Closed;
+        /// <summary>The player asked for a newly generated map for this many players.</summary>
+        public event Action<int>? GenerateRequested;
 
         private GameSettings _settings = null!;
         private Control _root = null!;
@@ -110,6 +113,23 @@ namespace Warhost.View
             _embeddedNote.AddThemeFontSizeOverride("font_size", 12);
             _embeddedNote.AddThemeColorOverride("font_color", new Color(1f, 0.8f, 0.4f));
             column.AddChild(_embeddedNote);
+
+            column.AddChild(new HSeparator());
+
+            // A new generated match: how many players, and go.
+            HBoxContainer generate = new HBoxContainer();
+            generate.AddThemeConstantOverride("separation", 12);
+            column.AddChild(generate);
+            generate.AddChild(RowLabel("Generated map, players"));
+            SpinBox players = new SpinBox
+            {
+                MinValue = MapGenerator.MinPlayers, MaxValue = MapGenerator.MaxPlayers, Step = 1, Value = 3,
+                CustomMinimumSize = new Vector2(90, 0),
+            };
+            generate.AddChild(players);
+            Button start = new Button { Text = "Generate  (G)" };
+            start.Pressed += () => GenerateRequested?.Invoke((int)players.Value);
+            generate.AddChild(start);
 
             column.AddChild(new HSeparator());
 

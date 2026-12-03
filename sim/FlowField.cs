@@ -57,7 +57,12 @@ namespace Warhost.Sim
     {
         private const int StraightCost = FlowField.StraightCost;
         private const int DiagonalCost = 14;
-        private const int BucketCount = 16;            // must exceed the largest step cost
+        private const int BucketCount = 64;            // must exceed the largest step cost (14 + the largest wall penalty)
+
+        // Extra cost for stepping into a cell near a wall, by how many cells away the
+        // wall is. Routes therefore keep a few metres off rock and woods where there is
+        // room, and still squeeze through a gap when that is the only way.
+        private static readonly int[] WallPenalty = { 0, 20, 10, 5, 2 };
         private const int Unreached = FlowField.Unreached;
 
         private readonly MapGrid _map;
@@ -78,6 +83,65 @@ namespace Warhost.Sim
             _buckets = new int[BucketCount][];
             _bucketSizes = new int[BucketCount];
             for (int b = 0; b < BucketCount; b++) _buckets[b] = new int[256];
+        }
+
+        /// <summary>
+        /// The direction to walk from a world position, as a unit vector (raw Fix). The
+        /// field stores one of eight directions per cell; this blends the four cells
+        /// around the position, so a walker's heading changes smoothly as it moves
+        /// instead of snapping in 45 degree steps. False if nothing nearby has a route.
+        /// </summary>
+        public bool Sample(FlowField field, int x, int y, out int dirX, out int dirY)
+        {
+            int shift = _map.CellShift;
+            int cellRaw = 1 << shift;
+            // Work in the grid of cell centres.
+            int gx = x - cellRaw / 2, gy = y - cellRaw / 2;
+            int cx = gx >> shift, cy = gy >> shift;
+            // How far across the square of four cell centres the position is, 0 to 256.
+            // (Kept small on purpose: the sums below are squared.)
+            const int Whole = 256;
+            long tx = (long)(gx - (cx << shift)) * Whole >> shift;
+            long ty = (long)(gy - (cy << shift)) * Whole >> shift;
+
+            long sumX = 0, sumY = 0;
+            for (int oy = 0; oy <= 1; oy++)
+            {
+                for (int ox = 0; ox <= 1; ox++)
+                {
+                    int px = cx + ox, py = cy + oy;
+                    if (px < 0 || py < 0 || px >= _map.Width || py >= _map.Height) continue;
+                    byte d = field.Direction[py * _map.Width + px];
+                    if (d == FlowField.NoDirection) continue;
+                    long weight = (ox == 0 ? Whole - tx : tx) * (oy == 0 ? Whole - ty : ty) / Whole;
+                    sumX += FlowField.DirX[d] * weight;
+                    sumY += FlowField.DirY[d] * weight;
+                }
+            }
+
+            long length = (long)Fix.SqrtFloor((ulong)(sumX * sumX + sumY * sumY));
+            if (length > 0)
+            {
+                dirX = (int)(sumX * Fix.OneRaw / length);
+                dirY = (int)(sumY * Fix.OneRaw / length);
+                return true;
+            }
+
+            // The blend cancelled out or found nothing: fall back to the walker's own cell.
+            int ownX = x >> shift, ownY = y >> shift;
+            if (ownX >= 0 && ownY >= 0 && ownX < _map.Width && ownY < _map.Height)
+            {
+                byte d = field.Direction[ownY * _map.Width + ownX];
+                if (d != FlowField.NoDirection)
+                {
+                    dirX = FlowField.DirX[d];
+                    dirY = FlowField.DirY[d];
+                    return true;
+                }
+            }
+            dirX = 0;
+            dirY = 0;
+            return false;
         }
 
         public FlowField Get(int destinationCell)
@@ -162,6 +226,10 @@ namespace Warhost.Sim
                             if (_map.IsBlockedIndex(cy * width + nx) || _map.IsBlockedIndex(ny * width + cx)) continue;
                             step = DiagonalCost;
                         }
+                        // The walker is stepping from 'next' into 'cell': charge for how
+                        // close to a wall the cell being left behind is, so hugging costs.
+                        int away = _map.ClearanceOfCell(nx, ny) / MapGrid.ClearancePerCell;
+                        if (away < WallPenalty.Length) step += WallPenalty[away];
 
                         int candidate = current + step;
                         if (candidate < cost[next])

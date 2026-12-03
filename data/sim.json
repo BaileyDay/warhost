@@ -40,6 +40,9 @@
   // ---- engagement ----
   "engageRange": 8.0,
   "holdEngageRange": 2.5,
+  // An attack-moving regiment (on the way or arrived) goes after an enemy regiment it can
+  // see within this distance, then carries on to where it was sent.
+  "pursueRange": 40.0,
   "holdLeash": 3.0,
 
   // ---- facing ----

@@ -25,6 +25,12 @@ namespace Warhost.Sim
         // _prefix[(y) * (Width + 1) + x] = number of blocked cells in [0, x) x [0, y).
         private readonly int[] _prefix;
         private readonly int _blockedCount;
+        // Per cell: how far it is from the nearest blocked cell or map edge, in path-cost
+        // units (10 per cell straight, 14 diagonal). 0 for a blocked cell.
+        private readonly int[] _clearance;
+
+        /// <summary>Clearance of one cell's width: the unit the clearance field is measured in.</summary>
+        public const int ClearancePerCell = 10;
 
         public MapGrid(int widthUnits, int heightUnits, int cellSizeUnits, ReadOnlySpan<CellRect> blockedRects)
         {
@@ -69,6 +75,90 @@ namespace Warhost.Sim
                 }
             }
             _blockedCount = _prefix[Height * (Width + 1) + Width];
+
+            // Distance to the nearest wall, by two sweeps over the grid (a chamfer
+            // distance: exact enough, and all whole numbers). The map edge counts as a wall.
+            _clearance = new int[Width * Height];
+            const int Far = 1 << 20;
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int i = y * Width + x;
+                    if (_blocked[i]) { _clearance[i] = 0; continue; }
+                    int best = Far;
+                    if (x == 0 || y == 0 || x == Width - 1 || y == Height - 1) best = ClearancePerCell;
+                    if (x > 0) best = Min(best, _clearance[i - 1] + 10);
+                    if (y > 0)
+                    {
+                        best = Min(best, _clearance[i - Width] + 10);
+                        if (x > 0) best = Min(best, _clearance[i - Width - 1] + 14);
+                        if (x < Width - 1) best = Min(best, _clearance[i - Width + 1] + 14);
+                    }
+                    _clearance[i] = best;
+                }
+            }
+            for (int y = Height - 1; y >= 0; y--)
+            {
+                for (int x = Width - 1; x >= 0; x--)
+                {
+                    int i = y * Width + x;
+                    if (_blocked[i]) continue;
+                    int best = _clearance[i];
+                    if (x < Width - 1) best = Min(best, _clearance[i + 1] + 10);
+                    if (y < Height - 1)
+                    {
+                        best = Min(best, _clearance[i + Width] + 10);
+                        if (x < Width - 1) best = Min(best, _clearance[i + Width + 1] + 14);
+                        if (x > 0) best = Min(best, _clearance[i + Width - 1] + 14);
+                    }
+                    _clearance[i] = best;
+                }
+            }
+        }
+
+        private static int Min(int a, int b)
+        {
+            return a < b ? a : b;
+        }
+
+        /// <summary>
+        /// How far a cell is from the nearest wall or map edge: 10 per cell (so 10 means
+        /// the wall is the very next cell). 0 for a blocked cell or one off the map.
+        /// </summary>
+        public int ClearanceOfCell(int cx, int cy)
+        {
+            if (cx < 0 || cy < 0 || cx >= Width || cy >= Height) return 0;
+            return _clearance[cy * Width + cx];
+        }
+
+        /// <summary>Clearance at a world position (raw Fix), in the same units.</summary>
+        public int ClearanceAt(int x, int y)
+        {
+            return ClearanceOfCell(x >> CellShift, y >> CellShift);
+        }
+
+        /// <summary>
+        /// True if every cell the straight segment passes through has at least the given
+        /// clearance. With a minimum of 1 this is the same question as
+        /// <see cref="SegmentClear"/>; with more, it asks for a walkway of some width.
+        /// </summary>
+        public bool CorridorClear(int ax, int ay, int bx, int by, int minClearance)
+        {
+            if (minClearance < 1) minClearance = 1;
+            long dx = (long)bx - ax;
+            long dy = (long)by - ay;
+            long adx = dx < 0 ? -dx : dx;
+            long ady = dy < 0 ? -dy : dy;
+            long longest = adx > ady ? adx : ady;
+            int steps = (int)(longest >> (CellShift - 2)) + 1;
+            for (int s = 0; s <= steps; s++)
+            {
+                int x = ax + (int)(dx * s / steps);
+                int y = ay + (int)(dy * s / steps);
+                if (ClearanceOfCell(x >> CellShift, y >> CellShift) < minClearance) return false;
+            }
+            return true;
         }
 
         public int CellCount { get { return Width * Height; } }

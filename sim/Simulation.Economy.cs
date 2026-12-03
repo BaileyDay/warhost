@@ -60,6 +60,37 @@ namespace Warhost.Sim
             return b < 0 || !_buildings[b].Alive;      // never built on, or in ruins
         }
 
+        /// <summary>
+        /// True if every town can be walked to from every other town, and every mine from
+        /// a town. Used to reject a generated map that has walled something off.
+        /// </summary>
+        public bool EverythingIsReachable()
+        {
+            int from = -1;
+            for (int t = 0; t < TeamCount && from < 0; t++)
+            {
+                if (_teams[t].HasTown) from = t;
+            }
+            if (from < 0) return true;
+
+            FlowField field = _flow.Get(Map.CellIndexOf(_teams[from].ApproachX, _teams[from].ApproachY));
+            for (int t = 0; t < TeamCount; t++)
+            {
+                if (!_teams[t].HasTown || t == from) continue;
+                if (field.Cost[Map.CellIndexOf(_teams[t].ApproachX, _teams[t].ApproachY)] == FlowField.Unreached) return false;
+            }
+            for (int p = 0; p < _points.Length; p++)
+            {
+                if (field.Cost[Map.CellIndexOf(_points[p].X, _points[p].Y)] == FlowField.Unreached) return false;
+            }
+            // And nobody starts inside something solid or cut off from their own town.
+            for (int i = 0; i < _highWater; i++)
+            {
+                if (_alive[i] && field.Cost[Map.CellIndexOf(_posX[i], _posY[i])] == FlowField.Unreached) return false;
+            }
+            return true;
+        }
+
         // ---- town layout ------------------------------------------------------------------------
         //
         // A town is laid out in its own frame: u runs the way the town faces, v to its

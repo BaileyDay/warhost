@@ -31,6 +31,19 @@ namespace Warhost.Sim
         public int TargetX, TargetY;
         public int TargetCell;
 
+        /// <summary>Where it was last ordered to go. A regiment that leaves its route to go after an enemy comes back to this.</summary>
+        public int GoalX, GoalY;
+        /// <summary>Attack-moving, and gone after an enemy it could see: its target is that enemy, not its goal.</summary>
+        public bool Pursuing;
+        /// <summary>The route being walked: how many waypoints it has and which one is next.</summary>
+        public int WayCount, WayIndex;
+        /// <summary>Ticks the anchor has stood waiting for the body of the regiment to catch up.</summary>
+        public int WaitTicks;
+        /// <summary>How many files wide the formation currently is, having fitted itself to the ground.</summary>
+        public int WidthColumns;
+        /// <summary>How far to its right the formation sits off the anchor, to keep clear of terrain on one side.</summary>
+        public int Side;
+
         /// <summary>Soldiers that were chasing or fighting an enemy last tick.</summary>
         public int EngagedCount;
         /// <summary>Average position of the enemies those soldiers were after.</summary>
@@ -44,18 +57,25 @@ namespace Warhost.Sim
         public bool Marching;
         /// <summary>How far the anchor moved this tick. Soldiers in a fluid formation move with it.</summary>
         public int VelX, VelY;
+        /// <summary>
+        /// Marching loose: on the move with no enemy anywhere near. The formation does not
+        /// squeeze itself past terrain and the anchor does not wait for anyone; soldiers
+        /// keep roughly in shape on open ground and find their own way round whatever is
+        /// in the way. It forms up properly on arriving, or when an enemy comes close.
+        /// Worked out afresh every tick.
+        /// </summary>
+        public bool Loose;
+        /// <summary>The direction the anchor moved this tick (unit vector), or zero.</summary>
+        public int MoveDirX, MoveDirY;
+        /// <summary>The width the formation would have on open ground.</summary>
+        public int FullColumns;
+        /// <summary>How far behind the anchor the formation's centre sits while squeezed into a column.</summary>
+        public int Trail;
         public int Columns, Rows;
         public int CentroidX, CentroidY;
         public int MinX, MinY, MaxX, MaxY;
         /// <summary>An enemy regiment is close enough that soldiers should look for targets.</summary>
         public bool MayEngage;
-        /// <summary>
-        /// The straight line to the target is blocked, so the regiment is walking a route
-        /// around terrain. Soldiers drop their slots and follow the route as a column.
-        /// </summary>
-        public bool Routing;
-        /// <summary>Route cost at the anchor while <see cref="Routing"/>.</summary>
-        public int AnchorRouteCost;
 
         // ---- scratch accumulators -------------------------------------------------------
         internal long SumX, SumY;

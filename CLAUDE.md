@@ -57,6 +57,12 @@ committing, look at `git status` and stage only the files you changed: never `gi
 - **Formations are fluid by default** (asked for after M3). `formationStyle` in
   `data/sim.json` is `"fluid"` or `"slots"`; F in the game flips it and restarts the
   scenario so the two can be compared. PLAN.md 3.6 describes slots.
+- **Maps are generated for the number of players** (asked for after M3, with full release
+  in mind). `sim/MapGenerator.cs` makes a match map from a player count (2 to 8) and a
+  seed. See "Generated maps" below. The simulation now holds up to eight sides.
+- **Head counts float above regiments** in white MedievalSharp lettering with a thin black
+  outline (`assets/fonts`, SIL Open Font License). The owner rejected a heavier comic
+  font as "too thick and modern looking".
 - **A settings menu and fullscreen exist** (asked for after M1), despite "no menus before M5".
 - **Do not chase fight balance.** Balance is expected to come from the faction stats, and
   the owner does not want time sunk into tuning fights or adding combat rules to force
@@ -74,8 +80,8 @@ committing, look at `git status` and stage only the files you changed: never `gi
 ```
 
 Sim files: `Simulation.cs` (state, tick driver, commands, hash) and its partials
-`.Grid` (spatial hash), `.Regiments` (anchors, formations), `.Steering` (soldier intent),
-`.Combat` (combat, movement, terrain); `MapGrid`, `FlowField`, `Regiment` (+ formation
+`.Grid` (spatial hash), `.Regiments` (anchors, formations), `.Paths` (routes, fitting a
+formation to the ground), `.Steering` (soldier intent), `.Combat` (combat, movement, terrain); `MapGrid`, `FlowField`, `Regiment` (+ formation
 layout), `Command`, `SimConfig`, `SimRng`, `Fix`, `Data/JsonLoader`.
 
 View files: `Main.cs` (sim loop, input to Commands, HUD), `CameraRig.cs` (strategy camera,
@@ -104,6 +110,7 @@ dotnet build                                 # build sim, runner, tests and the 
 dotnet run --project runner -c Release -- run long_war --ticks 5200     # print state hashes
 dotnet run --project runner -c Release -- replay some_recording.json     # play a recording, check every hash
 dotnet run --project runner -c Release -- bench                          # 10,000-soldier benchmark
+dotnet run --project runner -c Release -- run generated:4:1234 --ticks 3000   # a generated map: players, seed
 godot --path .                               # run the game (main scene: view/Main.tscn)
 godot --path . --editor                      # open the editor
 godot --headless --path . --quit-after 30    # smoke-run the main scene without a window
@@ -115,7 +122,8 @@ the M1 test scenarios (humans on both sides, so equal stats; they start paused),
 scripted long war, F12 the 10,000-soldier benchmark. In a match: B builds a barracks,
 T trains 25 soldiers, V switches "keep training" on and off, and the panel at the bottom
 right has the same plus where new soldiers are sent. F9 saves a replay of the session so far, F10 plays the
-last saved replay (the overlay shows whether it matches the recording), Space pause,
+last saved replay (the overlay shows whether it matches the recording), Space pause, WASD or the arrow keys move the camera, Ctrl + right-click is attack-move
+(it was A + right-click until WASD took the A key),
 `[` `]` speed, Tab switch which side you command, Esc settings, F11 fullscreen. Full key
 list is on screen. Fullscreen needs the game in its own window: it cannot apply while the
 game is embedded in the editor's Game tab.
@@ -188,6 +196,24 @@ where the scanner cannot see.
 - A dead regiment's number is reused by the next one created. The view deselects dead
   regiments every frame for that reason.
 
+## Generated maps
+
+- `MapGenerator.Generate(options, config)` returns an ordinary `ScenarioDef`. It must give
+  the same map on every machine, because players in a networked game will only exchange
+  the seed: whole-number maths and `SimRng` only, and angles come from `AngleTable` (a
+  table of unit vectors worked out offline) instead of run-time trigonometry.
+- **Fair by construction.** Towns sit evenly round a ring. Mines, rock and woods are laid
+  out for one player's share of the circle and repeated for every player, turned to
+  their position. Keep new map features inside that scheme.
+- **Scales with players.** The ring radius is chosen so neighbouring towns are always
+  about 360 m apart, and the map is the ring plus a fixed margin: 960 m across for two
+  players, 1024 for three, 1600 for eight.
+- Each candidate map is checked with `Simulation.EverythingIsReachable`; a layout that
+  walls off a town or a mine is thrown away and the next candidate tried.
+- A generated map has no file. Its name is its recipe, `generated:PLAYERS:SEED`, and that
+  is what a replay stores and what the runner accepts as a scenario.
+- In the game, G starts a new generated match and Settings sets the number of players.
+
 ## Determinism in practice (M2)
 
 - The state hash (`Simulation.ComputeHash`) covers everything that carries between ticks
@@ -228,9 +254,39 @@ where the scanner cannot see.
   - **Slots style:** each soldier's slot is derived every tick from its position in the
     regiment's index order (rows fill in a snake). Nothing stores a slot.
   Both share everything else: routing round terrain, engaging, reinforcements.
-- Open ground: the anchor walks straight to the target and soldiers walk to their slots.
-  Blocked line: the regiment is `Routing`. Soldiers drop their slots and follow the flow
-  field as a column, then re-form once the anchor can see the target.
+- **Routes** (`Simulation.Paths.cs`, rebuilt after M3 because the owner found marching
+  "terrible"). An order gives the regiment a short list of waypoints. If the straight
+  line has room it is the only one. Otherwise the route is read off the flow field for
+  the destination and straightened, so each leg is one straight walk at any angle. The
+  map never changes, so a route is planned once per order.
+  - `MapGrid` holds a **clearance** for every cell (distance to the nearest wall, 10 per
+    cell). Flow fields charge extra near walls, so routes keep off rock where there is
+    room and still use a narrow gap when it is the only way.
+  - **Marching loose** (asked for by the owner: big regiments marched far too slowly).
+    A regiment on the move with no enemy within `marchSafeRange` is `Loose`: the outline
+    keeps its full width even across rock, the anchor waits for nobody, and a soldier
+    about to walk into terrain goes round it alone (`LooseDetour`) and catches up, since
+    soldiers are faster than the anchor. It forms up properly on arriving or when an
+    enemy comes near, which is when the next two rules apply. `Loose` is worked out
+    every tick, so it is not in the hash.
+  - A soldier more than 4 m outside a fluid formation heads for a place of its own in it
+    (its slot by index order) instead of the nearest edge, so a regiment re-forming after
+    a gap fills its whole outline at once.
+  - **The formation fits the ground** (`FitToGround`): each tick it measures the open
+    ground either side of itself, narrows to what fits (down to three files), shifts
+    sideways off an obstacle, and spreads out again gradually. Squeezed into a column,
+    it trails behind the anchor instead of straddling it.
+  - The anchor waits for a regiment that has fallen behind, but for at most `WaitLimit`
+    ticks; after that it goes on at a third of the pace. Nothing may hold it for ever.
+  - A soldier that cannot see the head of its regiment across terrain follows the flow
+    field on its own (blended between cells, `FlowFieldCache.Sample`) until it can.
+    Moving soldiers lean away from walls within two and a half cells.
+  - Waypoints, the fitted width and the sideways and trailing offsets all carry between
+    ticks and are in the state hash.
+- **Attack-move goes after what it can see** (`Pursue`, asked for by the owner). With
+  nobody to fight, an attack-moving regiment heads for the nearest enemy regiment within
+  `pursueRange` that it has a clear line to, on the way or after arriving, and then
+  carries on to where it was sent (`GoalX/Y`). Move and Hold never do this.
 - A soldier will not walk into a body ahead of it. It stops, or steps sideways toward its
   goal. This is deliberate: without it a deep crowd pushing one way crushes its own front.
   The one exception is a soldier walking straight to its own slot, which may shoulder
@@ -251,6 +307,14 @@ where the scanner cannot see.
   per effect (the way the pack's own splash scene works: a particle system, a light and a
   decal each) is not an option. `BloodLayer` feeds every blow into one shared particle
   system with `EmitParticle`, and draws stains as flat squares in MultiMeshes.
+- **The dead fall like ragdolls, without a skeleton** (asked for by the owner, who did not
+  want bodies thrown through the air). The soldier models are plain batched meshes, so
+  `SoldierLayer` topples each body about its feet (`ActiveFall`: slow to start, faster as
+  it goes over, one small thump) and the soldier shader's `ragdoll` branch lets knees,
+  hips, waist, neck and weapon arm go slack by amounts picked from a per-body pose number.
+  A real per-bone physics ragdoll would need rigged models and a node per body.
+- **Blood is a spatter, not a fountain** (owner's words): 3 droplets a blow and 10 a kill,
+  with little lift. Do not raise `DropletsPerHit`/`DropletsPerDeath` without being asked.
 - Bodies and stains are permanent for the battle. Each is written into its MultiMesh once
   and the buffers double when full. Stains from blows stop at a cap; deaths always stain.
 

@@ -20,11 +20,28 @@ namespace Warhost.View
         public float Yaw;
         public float Distance = 120f;
 
+        private float _trauma;
+        private float _shakeClock;
+
         public override void _Ready()
         {
             Camera = new Camera3D { Name = "Camera", Fov = 50f, Near = 0.5f, Far = 3000f };
             AddChild(Camera);
             Camera.MakeCurrent();
+            Apply();
+        }
+
+        public void AddTrauma(float amount)
+        {
+            _trauma = Mathf.Clamp(_trauma + amount, 0f, 1f);
+        }
+
+        public override void _Process(double delta)
+        {
+            if (_trauma <= 0.001f) return;
+            float dt = (float)delta;
+            _shakeClock += dt;
+            _trauma = Mathf.Max(0f, _trauma - dt * 2.4f);
             Apply();
         }
 
@@ -47,8 +64,18 @@ namespace Warhost.View
             float pitch = Mathf.DegToRad(PitchDegrees);
             Vector3 back = -Forward;
             Vector3 offset = (back * Mathf.Cos(pitch) + Vector3.Up * Mathf.Sin(pitch)) * Distance;
-            Camera.Position = Focus + offset;
-            Camera.LookAt(Focus, Vector3.Up);
+            Vector3 target = Focus;
+
+            if (_trauma > 0.001f)
+            {
+                float mag = _trauma * _trauma * Mathf.Clamp(Distance * 0.012f, 0.08f, 0.65f);
+                float sx = (Mathf.Sin(_shakeClock * 47f) + Mathf.Sin(_shakeClock * 73f) * 0.5f) * mag;
+                float sy = (Mathf.Cos(_shakeClock * 53f) + Mathf.Cos(_shakeClock * 89f) * 0.5f) * mag * 0.7f;
+                target += Right * sx + Vector3.Up * sy;
+            }
+
+            Camera.Position = target + offset;
+            Camera.LookAt(target, Vector3.Up);
         }
 
         public void Pan(float right, float forward)

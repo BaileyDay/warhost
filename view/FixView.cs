@@ -41,8 +41,13 @@ namespace Warhost.View
             new Color(1.00f, 0.27f, 0.22f),
             new Color(0.10f, 0.95f, 0.60f),     // a cool, bright green: plain green vanishes against the grass
             new Color(0.95f, 0.78f, 0.25f),
+            new Color(0.66f, 0.38f, 0.96f),
+            new Color(1.00f, 0.55f, 0.12f),
+            new Color(1.00f, 0.48f, 0.76f),
+            new Color(0.92f, 0.92f, 0.92f),
         };
 
-        public static readonly string[] Name = { "Blue", "Red", "Green", "Yellow" };
+        // One per side the simulation can hold (Simulation.MaxTeams).
+        public static readonly string[] Name = { "Blue", "Red", "Green", "Yellow", "Purple", "Orange", "Pink", "White" };
     }
 }

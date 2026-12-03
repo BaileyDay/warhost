@@ -65,6 +65,14 @@ namespace Warhost.Tests
             return new RunnerResult { ExitCode = process.ExitCode, Output = output.Result, Errors = errors.Result };
         }
 
+        /// <summary>Runs the headless runner as a separate process and returns what it printed. Fails the test if it failed.</summary>
+        internal static string RunnerOutput(params string[] args)
+        {
+            RunnerResult result = Runner(args);
+            Assert.True(result.ExitCode == 0, "the runner failed: " + result.Errors);
+            return result.Output;
+        }
+
         /// <summary>The runner's "tick hash" lines for a scenario, as the same text built in this process.</summary>
         private static string HashesInThisProcess(string scenario, int ticks, out int[] deathsByQuarter)
         {

@@ -10,6 +10,10 @@ namespace Warhost.Runner
     /// Runs the simulation with no game window.
     ///
     ///   run     scenario [--ticks N] [--record file]   print the state hash every few ticks
+    ///
+    /// A scenario is a name from data/scenarios, a path to a file, or a generated map
+    /// written as generated:PLAYERS:SEED (for example generated:4:1234).
+    ///
     ///   replay  file                                    play a recording and check every hash
     ///   bench   [scenario] [--ticks N]                  time the ticks and each step inside them
     ///
@@ -275,6 +279,12 @@ namespace Warhost.Runner
             _unitsJson = File.ReadAllText(Path.Combine(dir, "units.json"));
         }
 
+        /// <summary>True for a generated map's name, such as "generated:4:1234" (players, then seed).</summary>
+        private static bool IsGenerated(string scenario)
+        {
+            return scenario.StartsWith(MapGenerator.DescriptorPrefix, StringComparison.Ordinal);
+        }
+
         /// <summary>A scenario may be given as a name ("battlefield") or as a path to a file.</summary>
         private string PathOf(string scenario)
         {
@@ -286,16 +296,28 @@ namespace Warhost.Runner
 
         public string NameOf(string scenario)
         {
-            return Path.GetFileNameWithoutExtension(PathOf(scenario));
+            return IsGenerated(scenario) ? scenario : Path.GetFileNameWithoutExtension(PathOf(scenario));
         }
 
         /// <summary>Starts a scenario, with a computer player for every side the scenario marks as one.</summary>
         public Simulation Start(string scenario, out ulong fingerprint, out AiDirector ai)
         {
-            string scenarioJson = File.ReadAllText(PathOf(scenario));
-            fingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenarioJson);
             SimConfig config = JsonLoader.LoadConfig(_simJson, _unitsJson);
-            ScenarioDef def = JsonLoader.LoadScenario(scenarioJson);
+            ScenarioDef def;
+            if (IsGenerated(scenario))
+            {
+                // A generated map has no file: its name is the whole recipe.
+                if (!MapGenerator.TryParseDescriptor(scenario, out MapGenOptions options))
+                    throw new FormatException("a generated map is named generated:<players 2-8>:<seed>, got '" + scenario + "'");
+                def = MapGenerator.Generate(options, config);
+                fingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenario);
+            }
+            else
+            {
+                string scenarioJson = File.ReadAllText(PathOf(scenario));
+                fingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenarioJson);
+                def = JsonLoader.LoadScenario(scenarioJson);
+            }
             ai = new AiDirector(def);
             return new Simulation(config, def);
         }

@@ -50,6 +50,66 @@ These are head-on fights on open ground, which is where elves are weakest: they 
 credit for the elves' speed. Adjusted once from first guesses (orc swing 15 to 16 ticks,
 elf attack 18 to 20) and then left alone.
 
+## Generated maps
+
+`generated:PLAYERS:SEED` in place of a scenario name. Sizes and contents by player count:
+
+| Players | Map across | Mines |
+|---|---|---|
+| 2 | 960 m | 9 |
+| 3 | 1024 m | 13 |
+| 4 | 1152 m | 17 |
+| 5 | 1216 m | 26 |
+| 6 | 1344 m | 31 |
+| 7 | 1472 m | 36 |
+| 8 | 1600 m | 41 |
+
+Neighbouring towns are 330 to 400 m apart at every size. A 3,000-tick match between
+computer players runs headless in 1.4 s for two players and 6 s for eight.
+
+## Marching (routes round terrain)
+
+Measured with one regiment ordered across each map and nothing to fight. "Time" is ticks
+until every soldier is standing in formation at the destination, against walking the
+planned route without ever slowing. Before and after the route rework:
+
+| March | Before | After |
+|---|---|---|
+| War: human town to orc town | never arrived (stuck on rock part way) | 1.00 x |
+| War: human town to map centre | 1.07 x | 1.13 x |
+| Battlefield: across the plain past the outcrops | 1.05 x | 1.09 x |
+| Battlefield: through the ridge pass | never settled | 1.37 x |
+| Wall with a 10 m gap, wide line of 200 from the side | 1.62 x | 1.41 x |
+| Generated, 5 players: town to centre | 2.30 x | 1.12 x |
+| Generated, 8 players: town to far side | 2.39 x | 1.01 x |
+| Soldiers more than 4 m out of place, worst march | 61% of the time | 16% |
+
+### By regiment size, before and after marching loose
+
+A regiment on the move with no enemy within 50 m now marches loose (no squeezing of the
+formation, no waiting for the tail). Same measure as above:
+
+| Men | War, town to orc town | Generated 5, town to centre | Wall with a 10 m gap |
+|---|---|---|---|
+| 50 | 1.00 x, was 1.00 | 1.02 x, was 1.03 | 1.00 x, was 1.00 |
+| 150 | 1.01 x, was 1.00 | 1.08 x, was 1.12 | 1.11 x, was 1.16 |
+| 300 | 1.02 x, was 1.63 | 1.16 x, was 1.27 | 1.31 x, was 2.18 |
+| 500 | 1.00 x, was 1.79 | 1.26 x, was 1.39 | 1.49 x, was 3.37 |
+
+What is left in the last two columns is men queueing to get through a narrow place: 500
+men cannot pass a 10 m gap in much under 1.4 x. The table further up was measured before
+this; with it, the eleven marches there average 1.10 x (ridge pass 1.19, gap 1.17).
+
+(Earlier note, from before marching loose:) The two that stay well over 1.0 are regiments re-forming a wide line after filing through
+a gap narrower than the line. Two short marches past scattered rocks got slightly slower:
+the formation now closes up to pass them and takes a moment to spread out again. Every planned route is as short as, or shorter than, the
+shortest path over the grid in eight directions. The 10,000-soldier benchmark is unchanged
+(3.2 ms a tick); the tick that plans a long route costs about 4 ms, nearly all of it
+building the flow field.
+
+Fixed in code rather than in `sim.json`: wall penalties in `FlowField`, `WaitLimit` and
+`MinColumns` in `Simulation.Paths.cs`, `WallShy` in `Simulation.Steering.cs`.
+
 ## Formation style
 
 `formationStyle` is `"fluid"` (the default) or `"slots"`.
@@ -58,8 +118,11 @@ elf attack 18 to 20) and then left alone.
 |---|---|---|
 | Changing from wide to deep, 200 soldiers | up to 600 ticks (30 s) | under 260 ticks (13 s) |
 | 10,000-soldier benchmark, average tick | 2.9 ms | 3.2 ms |
-| Line vs column, 300 each | line wins, 25 left | line wins, 37 left |
-| Chokepoint, 600 attacking 400 | attackers win, 224 left | attackers win, 281 left |
+| Line vs column, 300 each | line wins, 25 left | line wins, 34 left |
+| Chokepoint, 600 attacking 400 | attackers win, 224 left | attackers win, 284 left |
+
+The fluid column was measured again after attack-moving regiments learned to go after
+enemies in sight (`pursueRange`). The slots column was not.
 
 `fluidComfort` (1.05) is how near friends may stand before easing apart, and
 `fluidSpread` (0.3) how firmly they do. Both are first guesses.
@@ -147,9 +210,13 @@ Equal stats on both sides. Run headless; the numbers are deterministic.
 | (b) Flank attack, 300 each | Flanking side ahead, 22 against 5 left when the fighting stops. |
 | (c) Chokepoint, 600 attacking 400 holding the exit | Attackers win, 224 left. They lose 376 to kill 400. |
 
-(Last measured after M3. In two of these the last few survivors on each side end up apart
-and stop fighting: an attack-moving regiment halts at its destination even if enemies
-remain elsewhere.)
+(Slots style, last measured after M3. In two of these the last few survivors on each side
+ended up apart and stopped fighting. That no longer happens: an attack-moving regiment
+now goes after any enemy regiment it can see within `pursueRange` (40 m). In the default
+fluid style the head-on fight ends 0 against 3. The flank attack ended 23 against 0 for
+the flanking side, and 0 against 9 the other way after marching loose went in: with no
+bonus for a blow from the side or rear, that fight is a coin toss and small changes tip
+it. Not chased, on the owner's instruction.)
 
 (Re-measured after the stat change. The numbers moved a little from the first M1
 measurement because a cooldown off-by-one was fixed at the same time: a 10-tick cooldown

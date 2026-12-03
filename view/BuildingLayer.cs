@@ -4,16 +4,23 @@ using Warhost.Sim;
 namespace Warhost.View
 {
     /// <summary>
-    /// Towns and mines, as gray boxes. Placeholder art on purpose: a building is a gray
-    /// block with a thin cap in its side's colour, an empty plot is a flat slab, a ruin is
-    /// a low dark block, and a mine is a small block inside a ring that takes the colour
-    /// of whoever holds it.
+    /// Towns and mines. Uses bespoke faction meshes where available (e.g. Human HQ Keep)
+    /// and clean gray placeholder blocks for buildings without custom meshes yet.
     ///
     /// There are only a few dozen of these, so each is an ordinary node. Reads the sim,
     /// never writes it.
     /// </summary>
     public partial class BuildingLayer : Node3D
     {
+        private static readonly string[] HqPaths =
+        {
+            "res://assets/buildings/human_hq.glb", // 0 = Human
+            "res://assets/buildings/orc_hq.glb",   // 1 = Orc
+            "res://assets/buildings/elf_hq.glb",   // 2 = Elf (future)
+        };
+        private const string BuildingShaderPath = "res://view/shaders/building.gdshader";
+        private const float HqBaseFootprint = 14.4f;
+
         private const float HqHeight = 9f, BarracksHeight = 5f, RuinHeight = 0.7f, SlabHeight = 0.15f;
 
         private static readonly Color Gray = new Color(0.55f, 0.55f, 0.57f);
@@ -35,6 +42,8 @@ namespace Warhost.View
         private StandardMaterial3D[] _mineMaterials = System.Array.Empty<StandardMaterial3D>();
         private StandardMaterial3D _gray = null!, _dark = null!, _slab = null!;
         private StandardMaterial3D[] _teamMaterials = System.Array.Empty<StandardMaterial3D>();
+        private ShaderMaterial[] _buildingTeamMaterials = System.Array.Empty<ShaderMaterial>();
+        private Mesh?[] _hqMeshes = System.Array.Empty<Mesh?>();
 
         public void Build(Simulation sim)
         {
@@ -45,6 +54,22 @@ namespace Warhost.View
             _slab = Flat(SlabGray);
             _teamMaterials = new StandardMaterial3D[TeamColors.Body.Length];
             for (int t = 0; t < _teamMaterials.Length; t++) _teamMaterials[t] = Flat(TeamColors.Body[t]);
+
+            _hqMeshes = new Mesh?[HqPaths.Length];
+            for (int u = 0; u < HqPaths.Length; u++) _hqMeshes[u] = LoadMeshFromScene(HqPaths[u]);
+            Shader? buildingShader = ResourceLoader.Exists(BuildingShaderPath)
+                ? GD.Load<Shader>(BuildingShaderPath)
+                : null;
+            _buildingTeamMaterials = new ShaderMaterial[TeamColors.Body.Length];
+            if (buildingShader != null)
+            {
+                for (int t = 0; t < _buildingTeamMaterials.Length; t++)
+                {
+                    ShaderMaterial sm = new ShaderMaterial { Shader = buildingShader };
+                    sm.SetShaderParameter("team_color", TeamColors.Body[t]);
+                    _buildingTeamMaterials[t] = sm;
+                }
+            }
 
             _visuals = new Visual[128];
             for (int i = 0; i < _visuals.Length; i++) _visuals[i] = new Visual();
@@ -108,7 +133,7 @@ namespace Warhost.View
                     v.Root = null;
                     v.Body = null;
                     v.Look = want;
-                    if (want != Look.None) Make(v, b, cell);
+                    if (want != Look.None) Make(v, sim, b, cell);
                 }
 
                 if (want == Look.Constructing && v.Body != null)
@@ -128,7 +153,7 @@ namespace Warhost.View
             }
         }
 
-        private void Make(Visual v, Building b, float cell)
+        private void Make(Visual v, Simulation sim, Building b, float cell)
         {
             float width = b.CellW * cell - 1.2f, depth = b.CellH * cell - 1.2f;
             Node3D root = new Node3D { Position = Centre(b.CellX, b.CellY, b.CellW, b.CellH, cell, 0f) };
@@ -141,6 +166,38 @@ namespace Warhost.View
                 return;
             }
 
+            // Custom faction Headquarters mesh!
+            if (b.Kind == BuildingKind.Headquarters && b.Team >= 0)
+            {
+                TeamState team = sim.TeamInfo(b.Team);
+                Mesh? hqMesh = team.UnitType < _hqMeshes.Length ? _hqMeshes[team.UnitType] : null;
+                if (hqMesh != null)
+                {
+                    float yaw = Mathf.Atan2(-team.FaceY, team.FaceX);
+                    float sx = width / HqBaseFootprint;
+                    float sz = depth / HqBaseFootprint;
+                    float sy = (sx + sz) * 0.5f;
+
+                    Material mat = b.Team < _buildingTeamMaterials.Length && _buildingTeamMaterials[b.Team] != null
+                        ? _buildingTeamMaterials[b.Team]
+                        : _gray;
+
+                    MeshInstance3D hq = new MeshInstance3D
+                    {
+                        Name = "FactionHQ_" + team.UnitType,
+                        Mesh = hqMesh,
+                        MaterialOverride = mat,
+                        Rotation = new Vector3(0f, yaw, 0f),
+                        Scale = new Vector3(sx, sy, sz),
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    };
+                    root.AddChild(hq);
+                    v.Body = hq;
+                    v.FullHeight = HqHeight;
+                    return;
+                }
+            }
+
             float height = b.Kind == BuildingKind.Headquarters ? HqHeight : BarracksHeight;
             v.FullHeight = height;
             v.Body = AddBox(root, new Vector3(0f, height / 2f, 0f), new Vector3(width, height, depth), _gray, shadows: true);
@@ -149,6 +206,28 @@ namespace Warhost.View
                 // The only colour on it: a cap showing whose it is.
                 AddBox(root, new Vector3(0f, height + 0.25f, 0f), new Vector3(width + 0.3f, 0.5f, depth + 0.3f), _teamMaterials[b.Team], shadows: false);
             }
+        }
+
+        private static Mesh? LoadMeshFromScene(string path)
+        {
+            if (!ResourceLoader.Exists(path)) return null;
+            PackedScene? scene = GD.Load<PackedScene>(path);
+            if (scene == null) return null;
+            Node root = scene.Instantiate();
+            Mesh? found = FindFirstMesh(root);
+            root.QueueFree();
+            return found;
+        }
+
+        private static Mesh? FindFirstMesh(Node node)
+        {
+            if (node is MeshInstance3D mi && mi.Mesh != null) return mi.Mesh;
+            foreach (Node child in node.GetChildren())
+            {
+                Mesh? m = FindFirstMesh(child);
+                if (m != null) return m;
+            }
+            return null;
         }
 
         private static Vector3 Centre(int cellX, int cellY, int cellW, int cellH, float cell, float height)
