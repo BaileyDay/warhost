@@ -95,6 +95,13 @@ namespace Warhost.Sim
         {
             int shift = _map.CellShift;
             int cellRaw = 1 << shift;
+            int ownX = x >> shift, ownY = y >> shift;
+            byte ownDir = FlowField.NoDirection;
+            if (ownX >= 0 && ownY >= 0 && ownX < _map.Width && ownY < _map.Height)
+            {
+                ownDir = field.Direction[ownY * _map.Width + ownX];
+            }
+
             // Work in the grid of cell centres.
             int gx = x - cellRaw / 2, gy = y - cellRaw / 2;
             int cx = gx >> shift, cy = gy >> shift;
@@ -113,6 +120,15 @@ namespace Warhost.Sim
                     if (px < 0 || py < 0 || px >= _map.Width || py >= _map.Height) continue;
                     byte d = field.Direction[py * _map.Width + px];
                     if (d == FlowField.NoDirection) continue;
+                    // Never blend across a split (e.g. left vs right around a building front face
+                    // or perpendicular directions around a convex corner), which would average
+                    // into a vector pointing straight into the wall.
+                    if (ownDir != FlowField.NoDirection)
+                    {
+                        long dot = (long)FlowField.DirX[d] * FlowField.DirX[ownDir]
+                                 + (long)FlowField.DirY[d] * FlowField.DirY[ownDir];
+                        if (dot <= 0) continue;
+                    }
                     long weight = (ox == 0 ? Whole - tx : tx) * (oy == 0 ? Whole - ty : ty) / Whole;
                     sumX += FlowField.DirX[d] * weight;
                     sumY += FlowField.DirY[d] * weight;
@@ -124,20 +140,22 @@ namespace Warhost.Sim
             {
                 dirX = (int)(sumX * Fix.OneRaw / length);
                 dirY = (int)(sumY * Fix.OneRaw / length);
-                return true;
-            }
-
-            // The blend cancelled out or found nothing: fall back to the walker's own cell.
-            int ownX = x >> shift, ownY = y >> shift;
-            if (ownX >= 0 && ownY >= 0 && ownX < _map.Width && ownY < _map.Height)
-            {
-                byte d = field.Direction[ownY * _map.Width + ownX];
-                if (d != FlowField.NoDirection)
+                // If the blended direction would step into a blocked cell, fall back to the
+                // walker's own cell (which Dijkstra guarantees steps into open ground).
+                int probeX = x + (int)((long)dirX * (cellRaw / 2) / Fix.OneRaw);
+                int probeY = y + (int)((long)dirY * (cellRaw / 2) / Fix.OneRaw);
+                if (ownDir == FlowField.NoDirection || !_map.IsBlockedCell(probeX >> shift, probeY >> shift))
                 {
-                    dirX = FlowField.DirX[d];
-                    dirY = FlowField.DirY[d];
                     return true;
                 }
+            }
+
+            // The blend cancelled out, pointed into a wall, or found nothing: fall back to the walker's own cell.
+            if (ownDir != FlowField.NoDirection)
+            {
+                dirX = FlowField.DirX[ownDir];
+                dirY = FlowField.DirY[ownDir];
+                return true;
             }
             dirX = 0;
             dirY = 0;

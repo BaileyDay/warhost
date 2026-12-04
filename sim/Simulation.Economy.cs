@@ -38,9 +38,78 @@ namespace Warhost.Sim
             int income = _teams[team].HasTown ? Config.HqIncome : 0;
             for (int p = 0; p < _points.Length; p++)
             {
-                if (_points[p].Owner == team) income += Config.MineIncome;
+                if (_points[p].Owner == team)
+                    income += _points[p].Kind == CapturePointKind.GoblinCamp ? Config.GoblinCampIncome : Config.MineIncome;
             }
             return income;
+        }
+
+        // ---- food ---------------------------------------------------------------------------------
+        //
+        // Food is how big an army a side can keep. A standing headquarters feeds so many
+        // and each finished farm in the town feeds so many more; every living soldier
+        // eats (a rider for two). Nobody starves: a side whose farm is pulled down keeps
+        // the soldiers it has, and simply cannot train another until it is back under
+        // what it can feed.
+        // None of this is stored. What a side can feed follows from its buildings, and
+        // what it eats from its soldiers, all of which are hashed.
+
+        /// <summary>How much food a side has: the size of army it can keep.</summary>
+        public int FoodCap(int team)
+        {
+            if (team < 0 || team >= TeamCount || !_teams[team].HasTown || _teams[team].Defeated) return 0;
+            int food = Config.HqFood;
+            for (int id = 0; id < _buildingCount; id++)
+            {
+                ref Building b = ref _buildings[id];
+                if (b.Team == team && b.Kind == BuildingKind.Farm && b.Working) food += Config.FarmFood;
+            }
+            return food;
+        }
+
+        /// <summary>Food a side's living soldiers eat.</summary>
+        public int FoodUsed(int team)
+        {
+            return team >= 0 && team < MaxTeams ? _teamFood[team] : 0;
+        }
+
+        /// <summary>
+        /// Food a side has to spare for new soldiers: what it can feed, less what its army
+        /// eats and what the soldiers it has paid for and not yet trained will eat. Never
+        /// below zero.
+        /// </summary>
+        public int FoodFree(int team)
+        {
+            int free = FoodCap(team) - FoodUsed(team) - FoodPromised(team);
+            return free > 0 ? free : 0;
+        }
+
+        /// <summary>Food the soldiers waiting in a side's training queues will eat.</summary>
+        private int FoodPromised(int team)
+        {
+            int promised = 0;
+            for (int id = 0; id < _buildingCount; id++)
+            {
+                ref Building b = ref _buildings[id];
+                if (b.Team != team || !b.Alive || !b.Trains) continue;
+                promised += b.Waiting * FoodOf(b.Kind, team);
+            }
+            return promised;
+        }
+
+        /// <summary>The unit a kind of training building turns out for a side.</summary>
+        private int UnitTrainedBy(BuildingKind kind, int team)
+        {
+            byte own = _teams[team].UnitType;
+            return kind == BuildingKind.ArcheryRange ? Config.FindArcherFor(own)
+                : kind == BuildingKind.Stables ? Config.FindRiderFor(own)
+                : own;
+        }
+
+        /// <summary>Food one soldier out of a kind of training building eats.</summary>
+        public int FoodOf(BuildingKind kind, int team)
+        {
+            return Config.Units[UnitTrainedBy(kind, team)].Food;
         }
 
         /// <summary>How many building plots a side still has free.</summary>
@@ -156,7 +225,7 @@ namespace Warhost.Sim
             return gapU >= PlotGap || gapV >= PlotGap;
         }
         private const int ApproachLocalU = 7;
-        private const int MusterLocalU = 22, MusterSpacingCells = 5;
+        private const int GatherCellsFromDoor = 4;      // eight metres: room for a crowd between it and the wall
 
         private static void LocalToCell(int cx, int cy, int fx, int fy, int u, int v, out int x, out int y)
         {
@@ -220,8 +289,14 @@ namespace Warhost.Sim
                     LocalToCell(cx, cy, fx, fy, doorU, doorV, out int dx, out int dy);
                     plot.DoorX = (dx * cell << shift) + (cell << shift) / 2;
                     plot.DoorY = (dy * cell << shift) + (cell << shift) / 2;
-                    // Each plot forms its regiments up in its own row out in front of the town.
-                    LocalToCell(cx, cy, fx, fy, MusterLocalU + MusterSpacingCells * p, 0, out int mx, out int my);
+                    // New soldiers gather just outside the door of the building that trained
+                    // them, as in any strategy game, unless the player gives it a rally point
+                    // (the owner's decision: they used to be marched to a row out in front of
+                    // the town, and "send them here or there" buttons went with that).
+                    int outU = doorU - midU, outV = doorV - midV;
+                    outU = outU > 0 ? 1 : outU < 0 ? -1 : 0;
+                    outV = outV > 0 ? 1 : outV < 0 ? -1 : 0;
+                    LocalToCell(cx, cy, fx, fy, doorU + outU * GatherCellsFromDoor, doorV + outV * GatherCellsFromDoor, out int mx, out int my);
                     plot.MusterX = (mx * cell << shift) + (cell << shift) / 2;
                     plot.MusterY = (my * cell << shift) + (cell << shift) / 2;
                     plots.Add(plot);
@@ -236,6 +311,15 @@ namespace Warhost.Sim
         private void FoundTowns(ScenarioDef scenario, List<CellRect> hqRects)
         {
             int cell = Config.CellSizeUnits;
+            // Now there is a map to ask: a gathering place that fell on rock or on another
+            // plot moves to the nearest open ground.
+            for (int p = 0; p < _plots.Length; p++)
+            {
+                int open = Map.NearestOpenCell(_plots[p].MusterX >> Map.CellShift, _plots[p].MusterY >> Map.CellShift);
+                if (open < 0) continue;
+                _plots[p].MusterX = Map.CellCenter(open % Map.Width);
+                _plots[p].MusterY = Map.CellCenter(open / Map.Width);
+            }
             for (int t = 0; t < scenario.Towns.Length; t++)
             {
                 TownDef town = scenario.Towns[t];
@@ -267,7 +351,7 @@ namespace Warhost.Sim
                 for (int p = 0; p < _plots.Length && built < town.Barracks; p++)
                 {
                     if (_plots[p].Team != town.Team) continue;
-                    RaiseBarracks(p, 0);
+                    RaiseBuilding(p, BuildingKind.Barracks, 0);
                     built++;
                 }
             }
@@ -289,15 +373,21 @@ namespace Warhost.Sim
             b.Rally = -1;
             b.MusterRegiment = -1;
             b.MusterArcherRegiment = -1;
+            b.MusterRiderRegiment = -1;
             b.CellX = rect.X; b.CellY = rect.Y; b.CellW = rect.W; b.CellH = rect.H;
             return id;
         }
 
-        private int RaiseBarracks(int plot, int buildTicks)
+        /// <summary>Puts a barracks, archery range, stables or farm on a plot.</summary>
+        private int RaiseBuilding(int plot, BuildingKind kind, int buildTicks)
         {
             ref Plot p = ref _plots[plot];
-            int id = AddBuilding(p.Team, BuildingKind.Barracks, plot,
-                new CellRect(p.CellX, p.CellY, p.CellW, p.CellH), Config.BarracksHealth, buildTicks);
+            int health = kind == BuildingKind.ArcheryRange ? Config.ArcheryRangeHealth
+                : kind == BuildingKind.Stables ? Config.StablesHealth
+                : kind == BuildingKind.Farm ? Config.FarmHealth
+                : Config.BarracksHealth;
+            int id = AddBuilding(p.Team, kind, plot,
+                new CellRect(p.CellX, p.CellY, p.CellW, p.CellH), health, buildTicks);
             if (id < 0) return -1;
             ref Building b = ref _buildings[id];
             b.DoorX = p.DoorX; b.DoorY = p.DoorY;
@@ -314,47 +404,97 @@ namespace Warhost.Sim
             ref TeamState team = ref _teams[c.Player];
             if (!team.HasTown || team.Defeated) return;
 
+            if (c.Type == CommandType.Resign)
+            {
+                Defeat(c.Player);
+                return;
+            }
+
             if (c.Type == CommandType.Build)
             {
-                if ((BuildingKind)c.X != BuildingKind.Barracks) return;        // the only thing that can be built so far
-                if (team.Gold < Config.BarracksCost) return;
+                BuildingKind kind = (BuildingKind)c.X;
+                int cost, ticks;
+                if (kind == BuildingKind.Barracks) { cost = Config.BarracksCost; ticks = Config.BarracksBuildTicks; }
+                else if (kind == BuildingKind.ArcheryRange) { cost = Config.ArcheryRangeCost; ticks = Config.ArcheryRangeBuildTicks; }
+                else if (kind == BuildingKind.Stables) { cost = Config.StablesCost; ticks = Config.StablesBuildTicks; }
+                else if (kind == BuildingKind.Farm) { cost = Config.FarmCost; ticks = Config.FarmBuildTicks; }
+                else return;                                                    // nothing else can be built
+                if (team.Gold < cost) return;
                 for (int p = 0; p < _plots.Length; p++)
                 {
                     if (_plots[p].Team != c.Player || !PlotIsFree(p)) continue;
-                    if (RaiseBarracks(p, Config.BarracksBuildTicks) >= 0) team.Gold -= Config.BarracksCost;
+                    if (RaiseBuilding(p, kind, ticks) >= 0) team.Gold -= cost;
                     return;
                 }
                 return;
             }
 
-            // The rest are orders to one of the player's own working barracks.
+            // The rest are orders to one of the player's own barracks or archery ranges.
             int id = c.Regiment;
             if (id < 0 || id >= _buildingCount) return;
             ref Building b = ref _buildings[id];
-            if (b.Team != c.Player || b.Kind != BuildingKind.Barracks || !b.Alive) return;
+            if (b.Team != c.Player || !b.Trains || !b.Alive) return;
 
             switch (c.Type)
             {
                 case CommandType.Train:
                 case CommandType.TrainArchers:
+                case CommandType.TrainRiders:
                 {
+                    // Soldiers train at a barracks, archers at an archery range, riders at a stables.
+                    // An order at the wrong door is dropped, and no gold is taken.
+                    BuildingKind need = c.Type == CommandType.TrainArchers ? BuildingKind.ArcheryRange
+                        : c.Type == CommandType.TrainRiders ? BuildingKind.Stables
+                        : BuildingKind.Barracks;
+                    if (b.Kind != need) return;
                     int count = c.X;
                     if (count <= 0) return;
                     if (count > 1000) count = 1000;
-                    int affordable = Config.SoldierCost > 0 ? team.Gold / Config.SoldierCost : count;
+                    int unitCost = c.Type == CommandType.TrainRiders ? Config.RiderCost : Config.SoldierCost;
+                    int affordable = unitCost > 0 ? team.Gold / unitCost : count;
                     if (count > affordable) count = affordable;
-                    team.Gold -= count * Config.SoldierCost;
+                    // And no more than there is food for: nobody pays for a soldier who cannot be fed.
+                    int eats = FoodOf(need, c.Player);
+                    int fed = eats > 0 ? FoodFree(c.Player) / eats : count;
+                    if (count > fed) count = fed;
+                    team.Gold -= count * unitCost;
                     if (c.Type == CommandType.TrainArchers) b.QueuedArchers += count;
+                    else if (c.Type == CommandType.TrainRiders) b.QueuedRiders += count;
                     else b.Queued += count;
                     break;
                 }
                 case CommandType.AutoTrain:
                     b.AutoTrain = c.X != 0;
                     break;
+                case CommandType.RallyPoint:
+                {
+                    // A place on the map. New soldiers form up there as they would in front
+                    // of the town, walking from the door to get to it; a spot inside rock
+                    // or woods becomes the nearest open ground. Whoever is forming up at
+                    // the old place is left where they stand.
+                    int radius = Config.SoldierRadius;
+                    int x = Clamp(c.X, radius, Map.WidthRaw - radius), y = Clamp(c.Y, radius, Map.HeightRaw - radius);
+                    int cell = Map.NearestOpenCell(x >> Map.CellShift, y >> Map.CellShift);
+                    if (cell < 0) return;
+                    b.MusterX = Map.CellCenter(cell % Map.Width);
+                    b.MusterY = Map.CellCenter(cell / Map.Width);
+                    b.Waypoint = true;
+                    b.Rally = -1;
+                    ForgetMusters(ref b);
+                    break;
+                }
                 case CommandType.Rally:
                     if (c.X < 0)
                     {
                         b.Rally = -1;
+                        if (b.Waypoint && b.Plot >= 0)
+                        {
+                            // Home again: back to the spot its plot came with.
+                            b.MusterX = _plots[b.Plot].MusterX;
+                            b.MusterY = _plots[b.Plot].MusterY;
+                            b.Waypoint = false;
+                            ForgetMusters(ref b);
+                        }
                     }
                     else if (c.X < _regCount && _regs[c.X].Alive && _regs[c.X].Team == c.Player)
                     {
@@ -362,6 +502,15 @@ namespace Warhost.Sim
                     }
                     break;
             }
+        }
+
+        /// <summary>The place a building forms soldiers up has moved: its next recruit starts a new regiment there.</summary>
+        private static void ForgetMusters(ref Building b)
+        {
+            b.MusterRegiment = -1;
+            b.MusterArcherRegiment = -1;
+            b.MusterRiderRegiment = -1;
+            b.MusterSerial = 0;
         }
 
         // ---- the economy step -------------------------------------------------------------------
@@ -372,6 +521,7 @@ namespace Warhost.Sim
             // Once one side has won, the fighting may go on but nobody is paid or trained.
             if (_winner >= 0) return;
             UpdateCapturePoints();
+            UpdateGoblinCamps();
 
             if (_tick % Config.TickRate == 0)
             {
@@ -387,7 +537,7 @@ namespace Warhost.Sim
                     b.BuildTicksLeft--;
                     continue;
                 }
-                if (b.Kind == BuildingKind.Barracks) Train(id);
+                if (b.Trains) Train(id);
             }
         }
 
@@ -441,8 +591,27 @@ namespace Warhost.Sim
                     sides++;
                     who = t;
                 }
-                point.Contested = sides > 1;
-                if (sides != 1) continue;               // empty, or disputed: nothing moves
+                int creeps = present[CreepTeam];
+                point.Contested = sides > 1 || (sides >= 1 && creeps > 0);
+                if (sides == 0 && creeps > 0 && point.Owner >= 0)
+                {
+                    // Uncontested goblins slowly reclaim an abandoned camp back to neutral.
+                    int creepRate = creeps < Config.CaptureRateCap ? creeps : Config.CaptureRateCap;
+                    if (point.Taker != CreepTeam)
+                    {
+                        point.Taker = CreepTeam;
+                        point.Progress = 0;
+                    }
+                    point.Progress += creepRate;
+                    if (point.Progress >= Config.CaptureThreshold / 2)
+                    {
+                        point.Owner = -1;
+                        point.Taker = -1;
+                        point.Progress = 0;
+                    }
+                    continue;
+                }
+                if (sides != 1 || creeps > 0) continue;               // empty, or disputed: nothing moves
 
                 int rate = present[who] < Config.CaptureRateCap ? present[who] : Config.CaptureRateCap;
                 if (point.Owner == who)
@@ -479,7 +648,170 @@ namespace Warhost.Sim
             }
         }
 
-        /// <summary>Sends one soldier out of a barracks if it is time and one is paid for.</summary>
+        // ---- goblin jungle creep encampments ----------------------------------------------------
+
+        // A camp's goblins go about in bands. Band 0 stays on the camp (while it lives the
+        // camp cannot be taken); the others wander: each ambles to a spot somewhere near,
+        // stands about for a while that is different every time, and ambles on. They go
+        // for anyone who comes in sight and come back afterwards, because each is on an
+        // attack-move to its spot. (The owner asked for goblins that wander about their
+        // area "naturally"; they used to stand in one block on the camp.)
+        private const int CampBands = 6;
+        private const int CampBandSize = 12;            // a band is about this many before another is started
+        private const int WanderNearest = 8;            // metres: no nearer the camp than this, or they would all stand on it
+        private const int WanderPause = 140, WanderPauseSpread = 420;      // ticks stood about: 7 to 28 seconds
+
+        /// <summary>The regiment of each band of each camp, or -1. Indexed camp * CampBands + band.</summary>
+        private int[] _campBand = Array.Empty<int>();
+        /// <summary>The tick at which each band next sets off somewhere.</summary>
+        private int[] _campWanderAt = Array.Empty<int>();
+
+        /// <summary>Spawns the initial goblin garrison at every GoblinCamp capture point.</summary>
+        private void InitGoblinCamps()
+        {
+            _campBand = new int[_points.Length * CampBands];
+            _campWanderAt = new int[_points.Length * CampBands];
+            for (int k = 0; k < _campBand.Length; k++) _campBand[k] = -1;
+            for (int p = 0; p < _points.Length; p++)
+            {
+                if (_points[p].Kind != CapturePointKind.GoblinCamp) continue;
+                SpawnGoblinWave(p);
+                _points[p].SpawnCooldown = Config.GoblinSpawnTicks;
+            }
+        }
+
+        /// <summary>Periodically spawns escalating waves of Goblins and Goblin Shamans at each encampment, and has the bands wander.</summary>
+        private void UpdateGoblinCamps()
+        {
+            for (int p = 0; p < _points.Length; p++)
+            {
+                ref CapturePoint point = ref _points[p];
+                if (point.Kind != CapturePointKind.GoblinCamp) continue;
+                CheckCampBands(p);
+                WanderCampBands(p);
+                if (point.SpawnCooldown > 0)
+                {
+                    point.SpawnCooldown--;
+                    if (point.SpawnCooldown > 0) continue;
+                }
+                SpawnGoblinWave(p);
+                point.SpawnCooldown = Config.GoblinSpawnTicks;
+            }
+        }
+
+        /// <summary>Forgets bands that have been wiped out. A dead regiment's number is reused, so each is checked every tick.</summary>
+        private void CheckCampBands(int pointIndex)
+        {
+            int first = pointIndex * CampBands;
+            for (int b = 0; b < CampBands; b++)
+            {
+                int id = _campBand[first + b];
+                if (id < 0) continue;
+                if (id >= _regCount || !_regs[id].Alive || _regs[id].Team != CreepTeam) _campBand[first + b] = -1;
+            }
+            _points[pointIndex].CampRegiment = _campBand[first];
+        }
+
+        /// <summary>Sends each wandering band that has stood about long enough to a new spot near the camp.</summary>
+        private void WanderCampBands(int pointIndex)
+        {
+            ref CapturePoint point = ref _points[pointIndex];
+            int first = pointIndex * CampBands;
+            int nearest = WanderNearest << Fix.FractionalBits;
+            int spread = (Config.GoblinWanderRadius - WanderNearest) << Fix.FractionalBits;
+            for (int b = 1; b < CampBands; b++)
+            {
+                int id = _campBand[first + b];
+                if (id < 0 || _tick < _campWanderAt[first + b]) continue;
+                ref Regiment band = ref _regs[id];
+                if (band.Count == 0) continue;
+                if (band.EngagedCount > 0 || band.Pursuing)
+                {
+                    // Busy with somebody. Look again in a few seconds.
+                    _campWanderAt[first + b] = _tick + 100;
+                    continue;
+                }
+                int angle = _rng.NextInt(AngleTable.Steps);
+                int distance = nearest + _rng.NextInt(spread > 0 ? spread : 1);
+                int x = point.X + (int)(((long)distance * AngleTable.Cos(angle)) >> Fix.FractionalBits);
+                int y = point.Y + (int)(((long)distance * AngleTable.Sin(angle)) >> Fix.FractionalBits);
+                band.QueueCount = 0;
+                SendTo(ref band, x, y, attack: true);
+                _campWanderAt[first + b] = _tick + WanderPause + _rng.NextInt(WanderPauseSpread);
+            }
+        }
+
+        private void SpawnGoblinWave(int pointIndex)
+        {
+            int goblinUnit = Config.FindUnit("goblin");
+            if (goblinUnit < 0) return;
+            int shamanUnit = Config.FindUnit("goblin_shaman");
+            if (shamanUnit < 0) shamanUnit = goblinUnit;
+
+            ref CapturePoint point = ref _points[pointIndex];
+            int first = pointIndex * CampBands;
+            CheckCampBands(pointIndex);
+
+            // Count how many goblins from this camp are still alive so an ignored camp stays capped.
+            Span<int> inBand = stackalloc int[CampBands];
+            int existing = 0;
+            for (int b = 0; b < CampBands; b++)
+            {
+                int id = _campBand[first + b];
+                if (id < 0) continue;
+                inBand[b] = _regs[id].Count + _regs[id].EnRoute;
+                existing += inBand[b];
+            }
+
+            int want = Config.GoblinInitialCount + point.Wave * Config.GoblinWaveStep;
+            int room = Config.GoblinMaxAlive - existing;
+            if (room <= 0)
+            {
+                point.Wave++;
+                return;
+            }
+            if (want > room) want = room;
+
+            // The guards and as many wandering bands as there are goblins for.
+            int bands = 1 + (existing + want) / CampBandSize;
+            if (bands > CampBands) bands = CampBands;
+
+            int ringRadius = 7 << Fix.FractionalBits;
+            int shift = Map.CellShift;
+            for (int i = 0; i < want; i++)
+            {
+                if (_freeCount == 0 && _highWater >= _capacity) break;
+
+                // Into whichever band is smallest, the guards first when it is a tie.
+                int band = 0;
+                for (int b = 1; b < bands; b++) if (inBand[b] < inBand[band]) band = b;
+                int regId = _campBand[first + band];
+                if (regId < 0)
+                {
+                    regId = CreateRegiment(CreepTeam, (byte)goblinUnit, point.X, point.Y, Fix.OneRaw, 0,
+                        Formation.Mob, RegimentMode.Hold);
+                    if (regId < 0) break;
+                    _campBand[first + band] = regId;
+                    // The first few seconds on the camp, and not all setting off together.
+                    _campWanderAt[first + band] = _tick + 40 * band + _rng.NextInt(WanderPause);
+                    if (band == 0) point.CampRegiment = regId;
+                }
+
+                int angle = ((i * AngleTable.Steps) / (want > 0 ? want : 1) + point.Wave * 97) % AngleTable.Steps;
+                int rx = point.X + (int)(((long)ringRadius * AngleTable.Cos(angle)) >> Fix.FractionalBits);
+                int ry = point.Y + (int)(((long)ringRadius * AngleTable.Sin(angle)) >> Fix.FractionalBits);
+                int cell = Map.NearestOpenCell(rx >> shift, ry >> shift);
+                int sx = Map.CellCenter(cell % Map.Width);
+                int sy = Map.CellCenter(cell / Map.Width);
+                // Roughly 1 in 5 goblins is a ranged Goblin Shaman (more shamans as waves escalate!).
+                int unit = (i % 5 == 4) ? shamanUnit : goblinUnit;
+                AddSoldier(regId, sx, sy, unit);
+                inBand[band]++;
+            }
+            point.Wave++;
+        }
+
+        /// <summary>Sends one soldier out of a barracks, or one archer out of an archery range, if it is time and one is paid for.</summary>
         private void Train(int id)
         {
             ref Building b = ref _buildings[id];
@@ -490,34 +822,45 @@ namespace Warhost.Sim
             }
 
             ref TeamState team = ref _teams[b.Team];
-            bool archer = b.QueuedArchers > 0;
-            if (!archer && b.Queued == 0)
+            bool archer = b.Kind == BuildingKind.ArcheryRange;
+            bool rider = b.Kind == BuildingKind.Stables;
+            int unitCost = rider ? Config.RiderCost : Config.SoldierCost;
+            // Fed first. A side already eating all it has (it lost a farm, perhaps) trains
+            // nobody until it is back under: what is paid for waits, and no more gold is taken.
+            int eats = FoodOf(b.Kind, b.Team);
+            if (_teamFood[b.Team] + eats > FoodCap(b.Team)) return;
+            if (b.Waiting == 0)
             {
-                if (!b.AutoTrain || team.Gold < Config.SoldierCost) return;
+                if (!b.AutoTrain || team.Gold < unitCost) return;
                 if (_freeCount == 0 && _highWater >= _capacity) return;     // no room for another soldier: do not take the gold
-                team.Gold -= Config.SoldierCost;
-                b.Queued = 1;
+                // Soldiers paid for at another door have first call on the food that is left.
+                if (FoodFree(b.Team) < eats) return;
+                team.Gold -= unitCost;
+                if (archer) b.QueuedArchers = 1;
+                else if (rider) b.QueuedRiders = 1;
+                else b.Queued = 1;
             }
 
             if (_freeCount == 0 && _highWater >= _capacity) return;
-            int regiment = RallyTarget(ref b, archer);
+            int regiment = RallyTarget(ref b, b.Kind);
             if (regiment < 0) return;
 
-            int unitType = archer ? Config.FindArcherFor(team.UnitType) : team.UnitType;
+            int unitType = UnitTrainedBy(b.Kind, b.Team);
             int soldier = AddSoldier(regiment, b.DoorX, b.DoorY, unitType);
             _enRoute[soldier] = true;
             _regs[regiment].EnRoute++;
             if (archer) b.QueuedArchers--;
+            else if (rider) b.QueuedRiders--;
             else b.Queued--;
             b.SpawnCooldown = Config.BarracksSpawnTicks;
         }
 
         /// <summary>
-        /// The regiment a barracks should send its next soldier to: the one it was told to
+        /// The regiment a training building should send its next recruit to: the one it was told to
         /// rally on, or else the regiment it is mustering at home, started fresh when the
         /// last one filled up or marched off.
         /// </summary>
-        private int RallyTarget(ref Building b, bool archer)
+        private int RallyTarget(ref Building b, BuildingKind kind)
         {
             if (b.Rally >= 0)
             {
@@ -527,9 +870,11 @@ namespace Warhost.Sim
                 else return -1;                                                              // full: hold the soldier back
             }
 
-            int musterId = archer ? b.MusterArcherRegiment : b.MusterRegiment;
-            int musterAx = archer ? b.MusterArcherAnchorX : b.MusterAnchorX;
-            int musterAy = archer ? b.MusterArcherAnchorY : b.MusterAnchorY;
+            bool archer = kind == BuildingKind.ArcheryRange;
+            bool rider = kind == BuildingKind.Stables;
+            int musterId = archer ? b.MusterArcherRegiment : rider ? b.MusterRiderRegiment : b.MusterRegiment;
+            int musterAx = archer ? b.MusterArcherAnchorX : rider ? b.MusterRiderAnchorX : b.MusterAnchorX;
+            int musterAy = archer ? b.MusterArcherAnchorY : rider ? b.MusterRiderAnchorY : b.MusterAnchorY;
             if (musterId >= 0)
             {
                 ref Regiment muster = ref _regs[musterId];
@@ -541,9 +886,20 @@ namespace Warhost.Sim
             // Start a new one. Successive regiments form a little further out each time, so
             // one that has not been moved yet is not stood on.
             ref TeamState team = ref _teams[b.Team];
-            byte unitType = (byte)(archer ? Config.FindArcherFor(team.UnitType) : team.UnitType);
+            byte unitType = (byte)(archer ? Config.FindArcherFor(team.UnitType)
+                : rider ? Config.FindRiderFor(team.UnitType)
+                : team.UnitType);
             long step = (long)(b.MusterSerial % 4) * (8 << Fix.FractionalBits);
             int x = b.MusterX + (int)(team.FaceX * step), y = b.MusterY + (int)(team.FaceY * step);
+            {
+                // The step along may land in a wall, rock or woods: keep to open ground.
+                int open = Map.NearestOpenCell(x >> Map.CellShift, y >> Map.CellShift);
+                if (open >= 0)
+                {
+                    x = Map.CellCenter(open % Map.Width);
+                    y = Map.CellCenter(open / Map.Width);
+                }
+            }
             int id = CreateRegiment(b.Team, unitType, x, y, team.FaceX << Fix.FractionalBits, team.FaceY << Fix.FractionalBits,
                 Formation.Mob, RegimentMode.Hold);
             if (id < 0) return -1;
@@ -552,6 +908,12 @@ namespace Warhost.Sim
                 b.MusterArcherRegiment = id;
                 b.MusterArcherAnchorX = _regs[id].AnchorX;
                 b.MusterArcherAnchorY = _regs[id].AnchorY;
+            }
+            else if (rider)
+            {
+                b.MusterRiderRegiment = id;
+                b.MusterRiderAnchorX = _regs[id].AnchorX;
+                b.MusterRiderAnchorY = _regs[id].AnchorY;
             }
             else
             {
@@ -577,7 +939,19 @@ namespace Warhost.Sim
             return Isqrt(dx * dx + dy * dy);
         }
 
-        /// <summary>The nearest standing enemy building within range, or -1.</summary>
+        /// <summary>
+        /// True if the straight line from (px, py) to a point (wallX, wallY) on a building's
+        /// wall crosses no other blocked cell. Steps the endpoint 1 Fix unit back toward the
+        /// soldier when on a left/top edge so the building's own cell does not block LOS.
+        /// </summary>
+        private bool BuildingLosClear(int px, int py, int wallX, int wallY)
+        {
+            int losX = px < wallX ? wallX - 1 : wallX;
+            int losY = py < wallY ? wallY - 1 : wallY;
+            return Map.SegmentClear(px, py, losX, losY);
+        }
+
+        /// <summary>The nearest standing enemy building within range with a clear approach, or -1.</summary>
         private int FindEnemyBuilding(int px, int py, int myTeam, int range, out int nearX, out int nearY, out int distance)
         {
             int best = -1;
@@ -587,7 +961,7 @@ namespace Warhost.Sim
                 ref Building b = ref _buildings[id];
                 if (!b.Alive || b.Team == myTeam) continue;
                 int d = DistanceToBuilding(ref b, px, py, out int nx, out int ny);
-                if (d <= range && d < distance)
+                if (d <= range && d < distance && BuildingLosClear(px, py, nx, ny))
                 {
                     best = id;
                     distance = d;
@@ -614,6 +988,7 @@ namespace Warhost.Sim
                 b.Alive = false;
                 b.Queued = 0;
                 b.QueuedArchers = 0;
+                b.QueuedRiders = 0;
                 if (b.Kind == BuildingKind.Headquarters) Defeat(b.Team);
             }
         }
@@ -645,28 +1020,43 @@ namespace Warhost.Sim
             for (int id = 0; id < _buildingCount; id++)
             {
                 ref Building b = ref _buildings[id];
-                h = HashInt(h, (b.Alive ? 1 : 0) | (b.AutoTrain ? 2 : 0) | (b.Team << 4) | ((int)b.Kind << 8));
+                h = HashInt(h, (b.Alive ? 1 : 0) | (b.AutoTrain ? 2 : 0) | (b.Waypoint ? 4 : 0) | (b.Team << 4) | ((int)b.Kind << 8));
+                h = HashInt(h, b.MusterX);
+                h = HashInt(h, b.MusterY);
                 h = HashInt(h, b.Plot);
                 h = HashInt(h, b.Hp);
                 h = HashInt(h, b.BuildTicksLeft);
                 h = HashInt(h, b.Queued);
                 h = HashInt(h, b.QueuedArchers);
+                h = HashInt(h, b.QueuedRiders);
                 h = HashInt(h, b.SpawnCooldown);
                 h = HashInt(h, b.Rally);
                 h = HashInt(h, b.MusterRegiment);
                 h = HashInt(h, b.MusterArcherRegiment);
+                h = HashInt(h, b.MusterRiderRegiment);
                 h = HashInt(h, b.MusterSerial);
                 h = HashInt(h, b.MusterAnchorX);
                 h = HashInt(h, b.MusterAnchorY);
                 h = HashInt(h, b.MusterArcherAnchorX);
                 h = HashInt(h, b.MusterArcherAnchorY);
+                h = HashInt(h, b.MusterRiderAnchorX);
+                h = HashInt(h, b.MusterRiderAnchorY);
             }
             for (int p = 0; p < _plots.Length; p++) h = HashInt(h, _plots[p].Building);
             for (int p = 0; p < _points.Length; p++)
             {
+                h = HashInt(h, (int)_points[p].Kind);
                 h = HashInt(h, _points[p].Owner);
                 h = HashInt(h, _points[p].Taker);
                 h = HashInt(h, _points[p].Progress);
+                h = HashInt(h, _points[p].SpawnCooldown);
+                h = HashInt(h, _points[p].Wave);
+                h = HashInt(h, _points[p].CampRegiment);
+            }
+            for (int k = 0; k < _campBand.Length; k++)
+            {
+                h = HashInt(h, _campBand[k]);
+                h = HashInt(h, _campWanderAt[k]);
             }
             return h;
         }

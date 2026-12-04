@@ -53,6 +53,8 @@ namespace Warhost.Sim
         public TownDef[] Towns = Array.Empty<TownDef>();
         /// <summary>Gold mines, as (x, y) pairs in world units.</summary>
         public Fix[] MineX = Array.Empty<Fix>(), MineY = Array.Empty<Fix>();
+        /// <summary>Optional parallel flag marking a capture point as a hostile Goblin Encampment.</summary>
+        public bool[] MineIsGoblinCamp = Array.Empty<bool>();
         public CellRect[] Blocked = Array.Empty<CellRect>();
         public RegimentSpawn[] Regiments = Array.Empty<RegimentSpawn>();
         public ScenarioOrder[] Orders = Array.Empty<ScenarioOrder>();

@@ -388,5 +388,192 @@ namespace Warhost.Tests
             foreach (CapturePoint point in sim.CapturePoints) if (point.Owner >= 0) held++;
             Assert.True(held >= 3, "only " + held + " mines taken after 4,000 ticks");
         }
+
+        // ---- the grove ----------------------------------------------------------------------------
+
+        private static ScenarioDef Grove(int players, ulong seed)
+        {
+            return MapGenerator.Generate(new MapGenOptions { Players = players, Seed = seed, Style = MapStyle.Grove }, TestData.Config());
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        [InlineData(5)]
+        [InlineData(6)]
+        [InlineData(7)]
+        [InlineData(8)]
+        public void Grove_IsOneClearingInTheWoods_WithEveryTownOnItsEdge(int players)
+        {
+            for (ulong seed = 1; seed <= 4; seed++)
+            {
+                ScenarioDef def = Grove(players, seed);
+                Assert.Equal(MapGenerator.MapSize(players, MapStyle.Grove), def.MapWidth);
+                Assert.NotEmpty(def.Blocked);                   // an empty list is the generator giving up
+                foreach (CellRect rect in def.Blocked) Assert.Equal(TerrainKind.Forest, rect.Kind);
+
+                Simulation sim = new Simulation(TestData.Config(), def);
+                Assert.True(sim.EverythingIsReachable(), players + " players, seed " + seed);
+
+                MapGrid map = sim.Map;
+                int woods = 0;
+                for (int y = 0; y < map.Height; y++)
+                {
+                    for (int x = 0; x < map.Width; x++)
+                    {
+                        if (map.KindAt(x, y) == TerrainKind.Forest) woods++;
+                    }
+                }
+                // Woods all round, but far less of the map than a deep forest.
+                double share = (double)woods / map.CellCount;
+                Assert.InRange(share, 0.45, 0.80);
+                Assert.Equal(TerrainKind.Forest, map.KindAt(1, 1));
+                Assert.Equal(TerrainKind.Forest, map.KindAt(map.Width - 2, map.Height - 2));
+                Assert.False(map.IsBlockedCell(map.Width / 2, map.Height / 2), "the middle of the grove is not open");
+
+                // Every town can see the middle: a straight way to it, clear of trees, from
+                // a hundred metres in front of the town (nearer than that are its own buildings).
+                int middle = def.MapWidth / 2 << 16;
+                for (int t = 0; t < players; t++)
+                {
+                    TeamState team = sim.TeamInfo(t);
+                    long away = Distance(team.TownX, team.TownY, middle, middle) >> 16;
+                    int fromX = team.TownX + (int)((long)(middle - team.TownX) * 100 / away);
+                    int fromY = team.TownY + (int)((long)(middle - team.TownY) * 100 / away);
+                    Assert.True(map.SegmentClear(fromX, fromY, middle, middle), "trees between town " + t + " and the middle, seed " + seed);
+                }
+
+                // Every soldier and every mine starts on open ground.
+                for (int i = 0; i < sim.HighWater; i++)
+                {
+                    Assert.False(map.IsBlockedCell(sim.PosX[i] >> map.CellShift, sim.PosY[i] >> map.CellShift), "soldier " + i + " starts in the trees");
+                }
+                foreach (CapturePoint mine in sim.CapturePoints.ToArray())
+                {
+                    Assert.False(map.IsBlockedCell(mine.X >> map.CellShift, mine.Y >> map.CellShift));
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(5)]
+        [InlineData(8)]
+        public void Grove_HasTreesRoundTheMiddle_AndIsRoomyEverywhereElse(int players)
+        {
+            ScenarioDef def = Grove(players, 3);
+            Simulation sim = new Simulation(TestData.Config(), def);
+            MapGrid map = sim.Map;
+            int cell = map.CellSizeUnits, middle = def.MapWidth / 2;
+            long ring = Distance((int)(def.Towns[0].X.Raw >> 16), (int)(def.Towns[0].Y.Raw >> 16), middle, middle);
+
+            // Trees standing well inside the clearing, nearer the middle than the towns are:
+            // without them this would be an empty field.
+            int stands = 0, roomy = 0;
+            for (int y = 0; y < map.Height; y++)
+            {
+                for (int x = 0; x < map.Width; x++)
+                {
+                    long away = Distance(x * cell + cell / 2, y * cell + cell / 2, middle, middle);
+                    if (away < ring - 40 && map.KindAt(x, y) == TerrainKind.Forest) stands++;
+                    if (map.ClearanceOfCell(x, y) > 150) roomy++;
+                }
+            }
+            Assert.True(stands > players * 150, "only " + stands + " cells of trees inside the clearing");
+            // And unlike a deep forest it is open country to fight in: plenty of ground more
+            // than 30 m from any tree (clearance is 10 a cell and cells are 2 m).
+            Assert.True(roomy > players * 600, "only " + roomy + " cells of wide open ground");
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(5)]
+        [InlineData(8)]
+        public void Grove_IsFair_EveryPlayerHasTheSameMinesTheSameDistanceAway(int players)
+        {
+            Simulation sim = new Simulation(TestData.Config(), Grove(players, 99));
+            long[][] nearest = new long[players][];
+            for (int t = 0; t < players; t++)
+            {
+                TeamState team = sim.TeamInfo(t);
+                long[] distances = new long[sim.CapturePoints.Length];
+                for (int m = 0; m < distances.Length; m++)
+                {
+                    distances[m] = Distance(team.TownX, team.TownY, sim.CapturePoints[m].X, sim.CapturePoints[m].Y) >> 16;
+                }
+                Array.Sort(distances);
+                nearest[t] = distances;
+            }
+            for (int t = 1; t < players; t++)
+            {
+                for (int m = 0; m < 4; m++)
+                {
+                    Assert.InRange(nearest[t][m], nearest[0][m] - 6, nearest[0][m] + 6);
+                }
+            }
+        }
+
+        [Fact]
+        public void Grove_SameSeedSameWoods_AndGrowsWithThePlayers()
+        {
+            ScenarioDef one = Grove(4, 77), two = Grove(4, 77), other = Grove(4, 78);
+            Assert.Equal(one.Blocked.Length, two.Blocked.Length);
+            for (int i = 0; i < one.Blocked.Length; i++)
+            {
+                Assert.Equal(one.Blocked[i].X, two.Blocked[i].X);
+                Assert.Equal(one.Blocked[i].Y, two.Blocked[i].Y);
+                Assert.Equal(one.Blocked[i].W, two.Blocked[i].W);
+                Assert.Equal(one.Blocked[i].H, two.Blocked[i].H);
+            }
+            bool differs = one.Blocked.Length != other.Blocked.Length;
+            for (int i = 0; !differs && i < one.Blocked.Length; i++) differs = one.Blocked[i].X != other.Blocked[i].X || one.Blocked[i].W != other.Blocked[i].W;
+            Assert.True(differs, "two seeds gave the same grove");
+
+            int previous = 0;
+            for (int players = MapGenerator.MinPlayers; players <= MapGenerator.MaxPlayers; players++)
+            {
+                int size = MapGenerator.MapSize(players, MapStyle.Grove);
+                Assert.True(size > previous, players + " players got a grove no bigger than " + (players - 1));
+                Assert.Equal(0, size % 64);
+                previous = size;
+            }
+        }
+
+        [Fact]
+        public void Grove_HasItsOwnRecipeName()
+        {
+            MapGenOptions grove = new MapGenOptions { Players = 5, Seed = 42, Style = MapStyle.Grove };
+            Assert.Equal("generated:5:42:grove", MapGenerator.Describe(grove));
+            Assert.True(MapGenerator.TryParseDescriptor("generated:5:42:grove", out MapGenOptions back));
+            Assert.Equal(MapStyle.Grove, back.Style);
+            Assert.Equal(5, back.Players);
+            Assert.Equal(42UL, back.Seed);
+
+            string named = MapGenerator.Describe(new MapGenOptions { Players = 3, Seed = 9, Style = MapStyle.Grove, Factions = new[] { "elf", "human", "orc" } });
+            Assert.Equal("generated:3:9:grove:elf+human+orc", named);
+            Assert.True(MapGenerator.TryParseDescriptor(named, out MapGenOptions elves));
+            Assert.Equal(MapStyle.Grove, elves.Style);
+            Assert.Equal(new[] { "elf", "human", "orc" }, elves.Factions);
+        }
+
+        [Fact]
+        public void Grove_ComputerPlayersFindTheirWayToTheMines()
+        {
+            ScenarioDef def = Grove(3, 5);
+            SimConfig config = TestData.Config();
+            Simulation sim = new Simulation(config, def);
+            AiDirector ai = new AiDirector(def, -1);
+            for (int t = 0; t < 4000; t++)
+            {
+                ai.BeforeTick(sim);
+                sim.Tick();
+            }
+            int held = 0;
+            foreach (CapturePoint point in sim.CapturePoints) if (point.Owner >= 0) held++;
+            Assert.True(held >= 3, "only " + held + " mines taken after 4,000 ticks");
+        }
     }
 }

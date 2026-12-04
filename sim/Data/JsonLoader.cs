@@ -86,9 +86,27 @@ namespace Warhost.Sim
                 c.BarracksCost = Int(root, "barracksCost");
                 c.BarracksBuildTicks = Int(root, "barracksBuildTicks");
                 c.BarracksSpawnTicks = Int(root, "barracksSpawnTicks");
+                c.ArcheryRangeHealth = Int(root, "archeryRangeHealth");
+                c.ArcheryRangeCost = Int(root, "archeryRangeCost");
+                c.ArcheryRangeBuildTicks = Int(root, "archeryRangeBuildTicks");
+                c.StablesHealth = root.TryGetProperty("stablesHealth", out _) ? Int(root, "stablesHealth") : c.BarracksHealth;
+                c.StablesCost = root.TryGetProperty("stablesCost", out _) ? Int(root, "stablesCost") : 500;
+                c.StablesBuildTicks = root.TryGetProperty("stablesBuildTicks", out _) ? Int(root, "stablesBuildTicks") : c.BarracksBuildTicks;
+                c.RiderCost = root.TryGetProperty("riderCost", out _) ? Int(root, "riderCost") : c.SoldierCost * 2;
                 c.CaptureRadius = Number(root, "captureRadius").Raw;
                 c.CaptureThreshold = Int(root, "captureThreshold");
                 c.CaptureRateCap = Int(root, "captureRateCap");
+                c.HqFood = Int(root, "hqFood");
+                c.FarmFood = Int(root, "farmFood");
+                c.FarmCost = Int(root, "farmCost");
+                c.FarmBuildTicks = Int(root, "farmBuildTicks");
+                c.FarmHealth = Int(root, "farmHealth");
+                c.GoblinCampIncome = root.TryGetProperty("goblinCampIncomePerSecond", out _) ? Int(root, "goblinCampIncomePerSecond") : 10;
+                c.GoblinInitialCount = root.TryGetProperty("goblinInitialCount", out _) ? Int(root, "goblinInitialCount") : 20;
+                c.GoblinWaveStep = root.TryGetProperty("goblinWaveStep", out _) ? Int(root, "goblinWaveStep") : 8;
+                c.GoblinSpawnTicks = root.TryGetProperty("goblinSpawnTicks", out _) ? Int(root, "goblinSpawnTicks") : 900;
+                c.GoblinMaxAlive = root.TryGetProperty("goblinMaxAlive", out _) ? Int(root, "goblinMaxAlive") : 120;
+                c.GoblinWanderRadius = root.TryGetProperty("goblinWanderRadius", out _) ? Int(root, "goblinWanderRadius") : 34;
             }
 
             if (c.TickRate <= 0) throw new FormatException("tickRate must be positive");
@@ -115,16 +133,19 @@ namespace Warhost.Sim
                     // Speed is written in units per second.
                     s.SpeedPerTick = (Number(u, "speed") / c.TickRate).Raw;
                     s.Range = u.TryGetProperty("range", out _) ? Number(u, "range").Raw : 0;
+                    s.Food = u.TryGetProperty("food", out _) ? Int(u, "food") : 1;
                     s.Faction = u.TryGetProperty("faction", out JsonElement faction) ? faction.GetString() ?? s.Name : s.Name;
                     s.Title = u.TryGetProperty("title", out JsonElement title) ? title.GetString() ?? s.Faction : s.Faction;
                     s.DrawWidth = u.TryGetProperty("width", out _) ? Number(u, "width").Raw : Fix.OneRaw;
                     s.DrawHeight = u.TryGetProperty("height", out _) ? Number(u, "height").Raw : Fix.OneRaw;
                     if (s.MaxHp <= 0 || s.CooldownTicks <= 0) throw new FormatException("unit '" + s.Name + "' needs positive health and cooldownTicks");
+                    if (s.Food < 0) throw new FormatException("unit '" + s.Name + "' cannot eat less than nothing");
                     if (s.Attack < 0 || s.Defense < 0) throw new FormatException("unit '" + s.Name + "' cannot have negative attack or defense");
                     list.Add(s);
                 }
                 c.Units = list.ToArray();
             }
+            if (c.HqFood < 0 || c.FarmFood < 0) throw new FormatException("hqFood and farmFood cannot be negative");
             if (c.Units.Length == 0) throw new FormatException("units.json defines no units");
             if (c.Units.Length > 255) throw new FormatException("too many unit types");
 
@@ -176,6 +197,15 @@ namespace Warhost.Sim
                     JsonElement m = mines[i];
                     if (m.GetArrayLength() != 2 || !Fix.TryParse(m[0].GetRawText(), out s.MineX[i]) || !Fix.TryParse(m[1].GetRawText(), out s.MineY[i]))
                         throw new FormatException("mines entries are [x, y] in world units");
+                }
+                s.MineIsGoblinCamp = new bool[s.MineX.Length];
+                if (root.TryGetProperty("goblinCampIndices", out JsonElement camps))
+                {
+                    for (int i = 0; i < camps.GetArrayLength(); i++)
+                    {
+                        int idx = camps[i].GetInt32();
+                        if (idx >= 0 && idx < s.MineIsGoblinCamp.Length) s.MineIsGoblinCamp[idx] = true;
+                    }
                 }
             }
 

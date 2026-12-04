@@ -12,7 +12,7 @@
     { "team": 2, "unit": "elf", "x": 512, "y": 304, "faceX": 0, "faceY": 1, "gold": 300, "barracks": 1, "ai": true }
   ],
 
-  // Gold mines, [x, y]. The first is the centre of the map.
+  // Gold mines, [x, y]. The first is the centre of the map (hostile Goblin Encampment).
   "mines": [
     [512, 512],
     [512, 212],
@@ -28,6 +28,7 @@
     [422, 460],
     [222, 344]
   ],
+  "goblinCampIndices": [0],
 
   // Laid out the same way three times round the centre, so no side has the better ground.
   "blockedBlobs": [

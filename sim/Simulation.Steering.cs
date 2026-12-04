@@ -19,6 +19,9 @@ namespace Warhost.Sim
         /// <summary>Within this clearance of a wall (two and a half cells), a moving soldier leans away from it.</summary>
         private const int WallShy = 25;
 
+        /// <summary>A soldier this close (a metre and a quarter) to its own place in a crowd is in it.</summary>
+        private const int HomeSlack = 5 << (Fix.FractionalBits - 2);
+
         /// <summary>Below this distance (about 0.001 units) a soldier counts as "there".</summary>
         private const int ArriveEpsilon = 64;
 
@@ -66,7 +69,37 @@ namespace Warhost.Sim
                 // Where this soldier belongs in the formation: its own slot, or in a fluid
                 // formation the nearest point inside the outline (itself, if already inside).
                 int slotX, slotY;
-                if (fluid)
+                bool streams = reg.Streams && !_enRoute[i];
+                // A crowd: every soldier has a place of its own in the circle, about the
+                // spot the crowd was sent to while it streams there and about the anchor
+                // otherwise. Near enough to it is in it: standing exactly on its spot
+                // would have two soldiers whose spots are close jostling for ever.
+                bool crowd = fluid && reg.Formation == Formation.Mob;
+                int crowdX = streams ? reg.TargetX : reg.AnchorX, crowdY = streams ? reg.TargetY : reg.AnchorY;
+                if (crowd)
+                {
+                    CrowdHome(ref reg, i, crowdX, crowdY, out slotX, out slotY);
+                    long ox = (long)px - slotX, oy = (long)py - slotY;
+                    long off2 = ox * ox + oy * oy;
+                    if (off2 <= (long)HomeSlack * HomeSlack)
+                    {
+                        slotX = px;
+                        slotY = py;
+                    }
+                    else
+                    {
+                        // Further off than that, it wants the nearest point that is near
+                        // enough, not the spot itself. So the pull home fades to nothing
+                        // at the edge of "near enough" and a soldier a crowded neighbour
+                        // has eased out of it comes to rest there. (Pulled all the way
+                        // back, it was pushed out again, and a sixth of a standing crowd
+                        // shuffled without end.)
+                        long off = Isqrt(off2);
+                        slotX += (int)(ox * HomeSlack / off);
+                        slotY += (int)(oy * HomeSlack / off);
+                    }
+                }
+                else if (fluid)
                 {
                     ShapePoint(ref reg, px, py, out slotX, out slotY);
                     long ox = (long)slotX - px, oy = (long)slotY - py;
@@ -151,7 +184,7 @@ namespace Warhost.Sim
                         if (building >= 0)
                         {
                             int reach = range > cfg.BuildingReach ? range : cfg.BuildingReach;
-                            bool canShootWall = range > 0 && wallDist <= range && Map.SegmentClear(px, py, wallX, wallY);
+                            bool canShootWall = range > 0 && wallDist <= range && BuildingLosClear(px, py, wallX, wallY);
                             if (canShootWall || wallDist <= chase)
                             {
                                 goalKind = GoalBuilding;
@@ -195,7 +228,7 @@ namespace Warhost.Sim
                     if (goalKind == GoalJoin)
                     {
                         want = goalDist < speed ? goalDist : speed;
-                        if (!Map.SegmentClear(px, py, goalX, goalY))
+                        if (anyTerrain && !CapsuleClear(px, py, goalX, goalY, dirX, dirY))
                         {
                             // Follow the route to wherever the regiment is, or is going.
                             if (_flow.Sample(_flow.Get(reg.TargetCell), px, py, out int routeX, out int routeY))
@@ -204,6 +237,43 @@ namespace Warhost.Sim
                                 dirY = routeY;
                             }
                             want = speed;
+                            onRoute = true;
+                        }
+                    }
+                    else if (goalKind == GoalSlot && crowd)
+                    {
+                        // Its own way to its own place: straight when it can, and by the
+                        // route round terrain when it cannot.
+                        want = goalDist < speed ? goalDist : speed;
+                        bool clear = !anyTerrain || (streams
+                            ? StreamStraight(ref reg, px, py, slotX, slotY, dirX, dirY, goalDist)
+                            : CapsuleClear(px, py, slotX, slotY, dirX, dirY));
+                        if (clear)
+                        {
+                            shoulderThrough = true;
+                        }
+                        else
+                        {
+                            long tx = (long)px - crowdX, ty = (long)py - crowdY;
+                            if (tx * tx + ty * ty <= (long)reg.CrowdRadius * reg.CrowdRadius
+                                && Map.SegmentClear(px, py, crowdX, crowdY))
+                            {
+                                // Among the crowd on the right side of any wall, and its exact
+                                // place is in a wall or behind one: where it stands will do.
+                                goalDist = 0;
+                                want = 0;
+                            }
+                            else
+                            {
+                                int routeCell = (streams || reg.Arrived) ? reg.TargetCell : Map.CellIndexOf(crowdX, crowdY);
+                                if (_flow.Sample(_flow.Get(routeCell), px, py, out int routeX, out int routeY))
+                                {
+                                    dirX = routeX;
+                                    dirY = routeY;
+                                }
+                                want = speed;
+                                onRoute = true;
+                            }
                         }
                     }
                     else if (goalKind == GoalSlot)
@@ -242,11 +312,11 @@ namespace Warhost.Sim
                 // regiment, plus a pull back toward the outline if it has strayed outside.
                 // Friends do not block it (they flow round each other), enemies still do.
                 bool flowing = false;
-                if (fluid && goalKind == GoalSlot && onRoute)
+                if (fluid && (goalKind == GoalJoin || (goalKind == GoalSlot && onRoute)))
                 {
-                    flowing = true;         // friends do not block someone finding their own way round
+                    flowing = true;         // friends do not block someone finding their own way round or reinforcing
                 }
-                else if (fluid && goalKind == GoalSlot && goalDist <= ArriveEpsilon && (reg.VelX != 0 || reg.VelY != 0)
+                else if (fluid && !streams && goalKind == GoalSlot && goalDist <= ArriveEpsilon && (reg.VelX != 0 || reg.VelY != 0)
                     && !Map.SegmentClear(px, py, reg.AnchorX, reg.AnchorY))
                 {
                     // Inside the outline on paper, but there is terrain between this soldier
@@ -261,7 +331,7 @@ namespace Warhost.Sim
                     }
                     flowing = true;
                 }
-                else if (reg.Loose && anyTerrain && goalKind == GoalSlot && goalDist <= ArriveEpsilon
+                else if (reg.Loose && !streams && anyTerrain && goalKind == GoalSlot && goalDist <= ArriveEpsilon
                     && LooseDetour(ref reg, px, py, out int roundX, out int roundY))
                 {
                     // Marching loose, in its place, and about to walk into rock or woods:
@@ -273,7 +343,8 @@ namespace Warhost.Sim
                 }
                 else if (fluid && goalKind == GoalSlot && (goalDist <= ArriveEpsilon || shoulderThrough))
                 {
-                    long wantX = reg.VelX, wantY = reg.VelY;
+                    // In a formation, in step with it. A streaming soldier keeps step with nobody.
+                    long wantX = streams ? 0 : reg.VelX, wantY = streams ? 0 : reg.VelY;
                     if (goalDist > ArriveEpsilon)
                     {
                         int pull = goalDist < speed ? goalDist : speed;

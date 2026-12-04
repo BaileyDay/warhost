@@ -45,9 +45,10 @@ namespace Warhost.View
             new Color(1.00f, 0.55f, 0.12f),
             new Color(1.00f, 0.48f, 0.76f),
             new Color(0.92f, 0.92f, 0.92f),
+            new Color(0.86f, 0.36f, 0.10f),     // CreepTeam (Goblins): warm tribal jungle-orange
         };
 
         // One per side the simulation can hold (Simulation.MaxTeams).
-        public static readonly string[] Name = { "Blue", "Red", "Green", "Yellow", "Purple", "Orange", "Pink", "White" };
+        public static readonly string[] Name = { "Blue", "Red", "Green", "Yellow", "Purple", "Orange", "Pink", "White", "Goblins" };
     }
 }

@@ -11,8 +11,10 @@ config_version=5
 [application]
 
 config/name="Warhost"
-run/main_scene="res://view/Main.tscn"
+run/main_scene="res://view/Splash.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/show_image=false
 config/icon="res://icon.svg"
 
 [autoload]
@@ -39,3 +41,18 @@ enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")
 [rendering]
 
 rendering_device/driver.windows="d3d12"
+
+[shader_globals]
+
+look_unit_rim={
+"type": "color",
+"value": Color(1, 1, 1, 0)
+}
+look_unit_style={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+look_emission={
+"type": "float",
+"value": 1.0
+}

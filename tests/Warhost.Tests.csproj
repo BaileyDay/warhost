@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../sim/Warhost.Sim.csproj" />
+    <ProjectReference Include="../net/Warhost.Net.csproj" />
     <!-- Referenced so its build output sits next to the tests, which launch it as a separate process. -->
     <ProjectReference Include="../runner/Warhost.Runner.csproj" />
   </ItemGroup>

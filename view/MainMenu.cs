@@ -6,8 +6,8 @@ namespace Warhost.View
 {
     /// <summary>
     /// The first thing the player sees: the game's name and the choices that make a new
-    /// world (the land, how many players, which people you lead, and a seed if you want a
-    /// particular one). Behind it Main keeps a battle running with the computer playing
+    /// world (the land, how many players, which people you lead, how well the computer
+    /// plays, and a seed if you want a particular one). Behind it Main keeps a battle running with the computer playing
     /// every side, so there is something to look at.
     ///
     /// View only. It decides nothing itself: it raises <see cref="StartRequested"/> with
@@ -15,15 +15,19 @@ namespace Warhost.View
     /// </summary>
     public partial class MainMenu : CanvasLayer
     {
-        public event Action<MapGenOptions>? StartRequested;
+        /// <summary>The recipe for the map, and how well the computer's sides are to play on it.</summary>
+        public event Action<MapGenOptions, AiLevel>? StartRequested;
         public event Action? SettingsRequested;
+        /// <summary>"Play online" was pressed.</summary>
+        public event Action? OnlineRequested;
 
         private static readonly string[] People = { "human", "orc", "elf" };
         private static readonly string[] PeopleNames = { "Humans", "Orcs", "Elves" };
 
         private UiAudio? _audio;
         private Control _root = null!;
-        private OptionButton _land = null!, _people = null!;
+        private Control _centre = null!;
+        private OptionButton _land = null!, _people = null!, _opponents = null!;
         private SpinBox _players = null!;
         private LineEdit _seed = null!;
         private Button _begin = null!;
@@ -48,6 +52,7 @@ namespace Warhost.View
             CenterContainer centre = new CenterContainer();
             centre.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             _root.AddChild(centre);
+            _centre = centre;
 
             VBoxContainer stack = new VBoxContainer();
             stack.AddThemeConstantOverride("separation", 10);
@@ -112,10 +117,12 @@ namespace Warhost.View
             {
                 SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd,
                 CustomMinimumSize = new Vector2(130, 0),
-                TooltipText = "Open country: scattered rock and woods, room to manoeuvre.\nDeep forest: woods edge to edge, towns in clearings, narrow roads between them.",
+                TooltipText = "Open country: scattered rock and woods, room to manoeuvre.\nDeep forest: woods edge to edge, towns in clearings, narrow roads between them.\n"
+                    + "The grove: one great clearing in the woods for everybody, with a ring of trees round its middle.",
             };
             _land.AddItem("Open country");
             _land.AddItem("Deep forest");
+            _land.AddItem("The grove");
             _land.Select(1);
             _audio?.WireOption(_land);
             grid.AddChild(_land);
@@ -140,6 +147,23 @@ namespace Warhost.View
             foreach (string people in PeopleNames) _people.AddItem(people);
             _audio?.WireOption(_people);
             grid.AddChild(_people);
+
+            grid.AddChild(RowLabel("Opponents"));
+            _opponents = new OptionButton
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd,
+                CustomMinimumSize = new Vector2(130, 0),
+                TooltipText = "How well the computer plays. It never cheats: the same gold and soldiers as you at every level.\n"
+                    + "Easy: slow, leaves you alone for five minutes, then comes at you a few at a time.\n"
+                    + "Medium: takes mines, guards its town, gathers its army before it marches.\n"
+                    + "Hard: quicker and greedier for mines, fields archers early, attacks only when it should win, and picks on the weakest.",
+            };
+            _opponents.AddItem("Easy");
+            _opponents.AddItem("Medium");
+            _opponents.AddItem("Hard");
+            _opponents.Select(1);
+            _audio?.WireOption(_opponents);
+            grid.AddChild(_opponents);
 
             grid.AddChild(RowLabel("Seed"));
             _seed = new LineEdit
@@ -173,6 +197,11 @@ namespace Warhost.View
             below.AddThemeConstantOverride("separation", 8);
             stack.AddChild(below);
 
+            Button online = new Button { Text = "Play online", CustomMinimumSize = new Vector2(120, 0), TooltipText = "Play against other people, through a Warhost server." };
+            online.Pressed += () => OnlineRequested?.Invoke();
+            _audio?.WireButton(online);
+            below.AddChild(online);
+
             Button settings = new Button { Text = "Settings", CustomMinimumSize = new Vector2(120, 0) };
             settings.Pressed += () => SettingsRequested?.Invoke();
             _audio?.WireButton(settings);
@@ -204,10 +233,11 @@ namespace Warhost.View
             StartRequested?.Invoke(new MapGenOptions
             {
                 Players = (int)_players.Value,
-                Style = _land.Selected == 1 ? MapStyle.Forest : MapStyle.Open,
+                // The list is in the order of the styles' numbers.
+                Style = (MapStyle)Mathf.Clamp(_land.Selected, 0, 2),
                 Factions = factions,
                 Seed = SeedFrom(_seed.Text),
-            });
+            }, (AiLevel)Mathf.Clamp(_opponents.Selected, 0, 2));
         }
 
         /// <summary>A number is used as it is; anything else is turned into one, the same way every time; nothing means "surprise me".</summary>
@@ -234,6 +264,17 @@ namespace Warhost.View
         public void Close()
         {
             _root.Visible = false;
+            _centre.Visible = true;
+        }
+
+        /// <summary>
+        /// Puts the menu's own panel away or back while it stays open: the online screens
+        /// stand in its place, over the same battle.
+        /// </summary>
+        public void SetShown(bool shown)
+        {
+            _centre.Visible = shown;
+            if (shown && _root.Visible) _begin.GrabFocus();
         }
     }
 }

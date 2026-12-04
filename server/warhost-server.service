@@ -1,0 +1,21 @@
+[Unit]
+Description=Warhost dedicated server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/warhost/Warhost.Server --port 7420
+User=warhost
+Restart=always
+RestartSec=2
+# It needs nothing but the network.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# The single-file build unpacks nothing, but .NET wants somewhere to look for a home.
+Environment=DOTNET_CLI_HOME=/tmp
+Environment=DOTNET_gcServer=0
+
+[Install]
+WantedBy=multi-user.target

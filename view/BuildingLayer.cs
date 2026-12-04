@@ -24,7 +24,21 @@ namespace Warhost.View
             "res://assets/buildings/orc_barracks.glb",   // 1 = Orc
             "res://assets/buildings/elf_barracks.glb",   // 2 = Elf
         };
+        // Made to the barracks' measure: the same footprint, standing on its base.
+        private static readonly string[] ArcheryRangePaths =
+        {
+            "res://assets/buildings/human_archery_range.glb", // 0 = Human
+            "res://assets/buildings/orc_archery_range.glb",   // 1 = Orc
+            "res://assets/buildings/elf_archery_range.glb",   // 2 = Elf
+        };
+        private static readonly string[] StablesPaths =
+        {
+            "res://assets/buildings/human_stables.glb", // 0 = Human
+            "res://assets/buildings/orc_stables.glb",   // 1 = Orc
+            "res://assets/buildings/elf_stables.glb",   // 2 = Elf
+        };
         private const string MinePath = "res://assets/buildings/gold_mine.glb";
+        private const string GoblinCampPath = "res://assets/buildings/goblin_camp.glb";
         private const string BuildingShaderPath = "res://view/shaders/building.gdshader";
         private const float HqBaseFootprint = 14.4f;
         private const float BarracksBaseFootprint = 10.8f;
@@ -35,6 +49,9 @@ namespace Warhost.View
         private static readonly Color DarkGray = new Color(0.22f, 0.22f, 0.23f);
         private static readonly Color SlabGray = new Color(0.40f, 0.40f, 0.41f);
         private static readonly Color Neutral = new Color(0.85f, 0.85f, 0.85f);
+        // A farm, until it is modelled: tilled earth, rows of ripe corn, and a gray barn.
+        private static readonly Color Earth = new Color(0.33f, 0.24f, 0.15f);
+        private static readonly Color Corn = new Color(0.86f, 0.70f, 0.28f);
 
         private enum Look { None, Constructing, Standing, Ruin }
 
@@ -42,7 +59,7 @@ namespace Warhost.View
         {
             public Node3D? Root;
             public Look Look;
-            public MeshInstance3D? Body;
+            public Node3D? Body;
             public float FullHeight;
             public Vector3 BaseScale = Vector3.One;
             public bool PivotAtBase;
@@ -51,12 +68,15 @@ namespace Warhost.View
         private Visual[] _visuals = System.Array.Empty<Visual>();
         private StandardMaterial3D[] _mineMaterials = System.Array.Empty<StandardMaterial3D>();
         private ShaderMaterial?[] _mineShaderMaterials = System.Array.Empty<ShaderMaterial?>();
-        private StandardMaterial3D _gray = null!, _dark = null!, _slab = null!;
+        private StandardMaterial3D _gray = null!, _dark = null!, _slab = null!, _earth = null!, _corn = null!;
         private StandardMaterial3D[] _teamMaterials = System.Array.Empty<StandardMaterial3D>();
         private ShaderMaterial[] _buildingTeamMaterials = System.Array.Empty<ShaderMaterial>();
         private Mesh?[] _hqMeshes = System.Array.Empty<Mesh?>();
         private Mesh?[] _barracksMeshes = System.Array.Empty<Mesh?>();
+        private Mesh?[] _rangeMeshes = System.Array.Empty<Mesh?>();
+        private Mesh?[] _stablesMeshes = System.Array.Empty<Mesh?>();
         private Mesh? _mineMesh;
+        private Mesh? _goblinCampMesh;
 
         public void Build(Simulation sim)
         {
@@ -65,6 +85,8 @@ namespace Warhost.View
             _gray = Flat(Gray);
             _dark = Flat(DarkGray);
             _slab = Flat(SlabGray);
+            _earth = Flat(Earth);
+            _corn = Flat(Corn);
             _teamMaterials = new StandardMaterial3D[TeamColors.Body.Length];
             for (int t = 0; t < _teamMaterials.Length; t++) _teamMaterials[t] = Flat(TeamColors.Body[t]);
 
@@ -72,7 +94,12 @@ namespace Warhost.View
             for (int u = 0; u < HqPaths.Length; u++) _hqMeshes[u] = LoadMeshFromScene(HqPaths[u]);
             _barracksMeshes = new Mesh?[BarracksPaths.Length];
             for (int u = 0; u < BarracksPaths.Length; u++) _barracksMeshes[u] = LoadMeshFromScene(BarracksPaths[u]);
+            _rangeMeshes = new Mesh?[ArcheryRangePaths.Length];
+            for (int u = 0; u < ArcheryRangePaths.Length; u++) _rangeMeshes[u] = LoadMeshFromScene(ArcheryRangePaths[u]);
+            _stablesMeshes = new Mesh?[StablesPaths.Length];
+            for (int u = 0; u < StablesPaths.Length; u++) _stablesMeshes[u] = LoadMeshFromScene(StablesPaths[u]);
             _mineMesh = LoadMeshFromScene(MinePath);
+            _goblinCampMesh = LoadMeshFromScene(GoblinCampPath);
             Shader? buildingShader = ResourceLoader.Exists(BuildingShaderPath)
                 ? GD.Load<Shader>(BuildingShaderPath)
                 : null;
@@ -110,15 +137,18 @@ namespace Warhost.View
             for (int m = 0; m < mines.Length; m++)
             {
                 Vector3 at = FixView.ToGround(mines[m].X, mines[m].Y);
+                bool isCamp = mines[m].Kind == CapturePointKind.GoblinCamp;
+                Mesh? pointMesh = isCamp ? (_goblinCampMesh ?? _mineMesh) : _mineMesh;
+                Color defaultCol = isCamp ? TeamColors.Body[Simulation.CreepTeam] : Neutral;
                 _mineMaterials[m] = new StandardMaterial3D
                 {
-                    AlbedoColor = Neutral,
+                    AlbedoColor = defaultCol,
                     ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                 };
-                if (_mineMesh != null && buildingShader != null)
+                if (pointMesh != null && buildingShader != null)
                 {
                     ShaderMaterial sm = new ShaderMaterial { Shader = buildingShader };
-                    sm.SetShaderParameter("team_color", Neutral);
+                    sm.SetShaderParameter("team_color", defaultCol);
                     _mineShaderMaterials[m] = sm;
 
                     // Orient the mine tunnel mouth gently toward the centre of the battlefield.
@@ -126,8 +156,8 @@ namespace Warhost.View
                     float yaw = toCentre.LengthSquared() > 1f ? Mathf.Atan2(-toCentre.Z, toCentre.X) : 0f;
                     AddChild(new MeshInstance3D
                     {
-                        Name = "GoldMine_" + m,
-                        Mesh = _mineMesh,
+                        Name = (isCamp ? "GoblinCamp_" : "GoldMine_") + m,
+                        Mesh = pointMesh,
                         MaterialOverride = sm,
                         Position = at,
                         Rotation = new Vector3(0f, yaw, 0f),
@@ -179,7 +209,10 @@ namespace Warhost.View
                 if (want == Look.Constructing && v.Body != null)
                 {
                     // Rises out of the ground as it is built.
-                    float total = sim.Config.BarracksBuildTicks;
+                    float total = b.Kind == BuildingKind.ArcheryRange ? sim.Config.ArcheryRangeBuildTicks
+                        : b.Kind == BuildingKind.Stables ? sim.Config.StablesBuildTicks
+                        : b.Kind == BuildingKind.Farm ? sim.Config.FarmBuildTicks
+                        : sim.Config.BarracksBuildTicks;
                     float done = Mathf.Clamp(1f - b.BuildTicksLeft / total, 0.05f, 1f);
                     if (v.PivotAtBase)
                     {
@@ -197,7 +230,8 @@ namespace Warhost.View
             var mines = sim.CapturePoints;
             for (int m = 0; m < mines.Length && m < _mineMaterials.Length; m++)
             {
-                Color col = mines[m].Owner >= 0 ? TeamColors.Body[mines[m].Owner] : Neutral;
+                Color fallback = mines[m].Kind == CapturePointKind.GoblinCamp ? TeamColors.Body[Simulation.CreepTeam] : Neutral;
+                Color col = mines[m].Owner >= 0 ? TeamColors.Body[mines[m].Owner] : fallback;
                 _mineMaterials[m].AlbedoColor = col;
                 if (m < _mineShaderMaterials.Length && _mineShaderMaterials[m] != null)
                 {
@@ -219,12 +253,21 @@ namespace Warhost.View
                 return;
             }
 
-            // Custom faction Headquarters & Barracks meshes!
-            if ((b.Kind == BuildingKind.Headquarters || b.Kind == BuildingKind.Barracks) && b.Team >= 0)
+            if (b.Kind == BuildingKind.Farm)
+            {
+                MakeFarm(v, root, sim.TeamInfo(b.Team), b.Team, width, depth);
+                return;
+            }
+
+            // Each people's own headquarters, barracks and archery range.
+            if (b.Team >= 0)
             {
                 TeamState team = sim.TeamInfo(b.Team);
                 bool isHq = b.Kind == BuildingKind.Headquarters;
-                Mesh?[] pool = isHq ? _hqMeshes : _barracksMeshes;
+                Mesh?[] pool = isHq ? _hqMeshes
+                    : b.Kind == BuildingKind.ArcheryRange ? _rangeMeshes
+                    : b.Kind == BuildingKind.Stables ? _stablesMeshes
+                    : _barracksMeshes;
                 Mesh? mesh = team.UnitType < pool.Length ? pool[team.UnitType] : null;
                 if (mesh != null)
                 {
@@ -241,7 +284,7 @@ namespace Warhost.View
 
                     MeshInstance3D building = new MeshInstance3D
                     {
-                        Name = (isHq ? "FactionHQ_" : "FactionBarracks_") + team.UnitType,
+                        Name = (isHq ? "FactionHQ_" : b.Kind == BuildingKind.ArcheryRange ? "FactionArcheryRange_" : b.Kind == BuildingKind.Stables ? "FactionStables_" : "FactionBarracks_") + team.UnitType,
                         Mesh = mesh,
                         MaterialOverride = mat,
                         Rotation = new Vector3(0f, yaw, 0f),
@@ -267,6 +310,44 @@ namespace Warhost.View
                 // The only colour on it: a cap showing whose it is.
                 AddBox(root, new Vector3(0f, height + 0.25f, 0f), new Vector3(width + 0.3f, 0.5f, depth + 0.3f), _teamMaterials[b.Team], shadows: false);
             }
+        }
+
+        /// <summary>
+        /// A farm, as a placeholder like the other gray buildings (nothing is modelled
+        /// until the owner asks): its plot as a field of tilled earth with rows of ripe
+        /// corn, and a gray barn at the back with a cap in its side's colour. It has to
+        /// look unlike a barracks at a glance, which a plain gray block would not.
+        /// </summary>
+        private void MakeFarm(Visual v, Node3D root, TeamState team, int side, float width, float depth)
+        {
+            // Local x runs the way the town faces: the barn at the back, the corn in front of it.
+            Node3D farm = new Node3D { Name = "Farm", Rotation = new Vector3(0f, Mathf.Atan2(-team.FaceY, team.FaceX), 0f) };
+            root.AddChild(farm);
+            // The plot is square, so the same size serves whichever way it is turned.
+            float size = Mathf.Min(width, depth);
+            const float BarnDeep = 3.6f, BarnHeight = 3.2f, RowHeight = 0.6f;
+            const int Rows = 6;
+
+            AddBox(farm, new Vector3(0f, SlabHeight + 0.03f, 0f), new Vector3(size, 0.06f, size), _earth, shadows: false);
+            float fieldLength = size - BarnDeep - 0.8f;
+            float fieldMiddle = -size / 2f + BarnDeep + 0.6f + fieldLength / 2f;
+            for (int r = 0; r < Rows; r++)
+            {
+                float z = (r - (Rows - 1) / 2f) * (size - 1.4f) / (Rows - 1);
+                AddBox(farm, new Vector3(fieldMiddle, SlabHeight + 0.06f + RowHeight / 2f, z), new Vector3(fieldLength, RowHeight, 0.8f), _corn, shadows: false);
+            }
+            float barnAt = -size / 2f + BarnDeep / 2f;
+            AddBox(farm, new Vector3(barnAt, BarnHeight / 2f, 0f), new Vector3(BarnDeep, BarnHeight, size * 0.6f), _gray, shadows: true);
+            if (v.Look == Look.Standing)
+            {
+                AddBox(farm, new Vector3(barnAt, BarnHeight + 0.25f, 0f), new Vector3(BarnDeep + 0.3f, 0.5f, size * 0.6f + 0.3f), _teamMaterials[side], shadows: false);
+            }
+
+            // While it is being built the whole of it rises out of the ground.
+            v.Body = farm;
+            v.FullHeight = BarnHeight;
+            v.BaseScale = Vector3.One;
+            v.PivotAtBase = true;
         }
 
         private static Mesh? LoadMeshFromScene(string path)

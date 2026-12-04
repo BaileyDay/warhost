@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Online play: the wire format, the relay server's rooms and turn clock, and the
+    game's side of a connection. Plain C#: references /sim (for Command) and nothing
+    else, so the game, the server program and the tests all use the same code.
+    No Godot reference and no NuGet packages.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Warhost.Net</AssemblyName>
+    <RootNamespace>Warhost.Net</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Godot builds its project as Debug / ExportDebug / ExportRelease and passes that down. -->
+    <Configurations>Debug;Release;ExportDebug;ExportRelease</Configurations>
+    <Optimize Condition=" '$(Configuration)' == 'ExportRelease' ">true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../sim/Warhost.Sim.csproj" />
+  </ItemGroup>
+</Project>

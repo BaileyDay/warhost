@@ -82,6 +82,74 @@ namespace Warhost.View
         };
         private static readonly string[] SmallPlants = { "Clover_1", "Clover_2", "Plant_1", "Plant_2", "Plant_3", "Plant_4", "Plant_7" };
 
+        // ---- loading ahead ------------------------------------------------------------------------
+
+        /// <summary>Kit scenes asked for in the background and not yet collected.</summary>
+        private static readonly HashSet<string> Requested = new HashSet<string>();
+
+        /// <summary>
+        /// Starts loading every kit scene on the engine's loader threads and returns at once.
+        /// Opening the kit is nearly all of what the first map costs (over three seconds
+        /// of a three and a half second load, measured), so the studio card calls this and
+        /// the scenes are in memory by the time the first map wants them. A scene that is
+        /// not ready when asked for is simply waited for.
+        /// </summary>
+        public static void Preload()
+        {
+            string[][] families =
+            {
+                BigRocks, MediumRocks, Pebbles, CommonTrees, Birches, Pines, TallTrees, GiantPines,
+                Bushes, Undergrowth, Grasses, Flowers, SmallPlants,
+            };
+            foreach (string[] family in families)
+            {
+                foreach (string name in family)
+                {
+                    string path = SceneFolder + name + ".tscn";
+                    if (Library.ContainsKey(name) || Requested.Contains(path) || !ResourceLoader.Exists(path)) continue;
+                    // No sub-threads: with them, an exported game started with an empty shader cache
+                    // (every first launch on a new machine) froze here for good, every thread asleep.
+                    if (ResourceLoader.LoadThreadedRequest(path, "PackedScene", useSubThreads: false) == Error.Ok) Requested.Add(path);
+                }
+            }
+        }
+
+        /// <summary>True when nothing asked for with <see cref="Preload"/> is still being read.</summary>
+        public static bool PreloadFinished
+        {
+            get
+            {
+                foreach (string path in Requested)
+                {
+                    if (ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.InProgress) return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>A kit scene: from the background load if it was asked for, else read now.</summary>
+        private static PackedScene? Open(string path)
+        {
+            if (Requested.Remove(path)) return ResourceLoader.LoadThreadedGet(path) as PackedScene;     // waits if it must
+            return ResourceLoader.Exists(path) ? GD.Load<PackedScene>(path) : null;
+        }
+
+        /// <summary>Lets go of scenes loaded ahead that no map has used, so the loader is not left holding them.</summary>
+        private static void ReleaseUnused()
+        {
+            if (Requested.Count == 0) return;
+            List<string> done = new List<string>();
+            foreach (string path in Requested)
+            {
+                if (ResourceLoader.LoadThreadedGetStatus(path) != ResourceLoader.ThreadLoadStatus.InProgress) done.Add(path);
+            }
+            foreach (string path in done)
+            {
+                Requested.Remove(path);
+                ResourceLoader.LoadThreadedGet(path);
+            }
+        }
+
         // ---- building -------------------------------------------------------------------------------
 
         public void Build(MapGrid map)
@@ -102,6 +170,7 @@ namespace Warhost.View
             PlaceGroundCover(map);
             PlaceSurroundings(map);
             Flush();
+            ReleaseUnused();
 
             GD.Print("Scenery: ", TreeCount, " trees, ", RockCount, " rocks, ", CoverCount, " ground plants, in ", GetChildCount(), " batches");
         }
@@ -435,7 +504,7 @@ namespace Warhost.View
             if (Library.TryGetValue(name, out Prop? cached)) return cached;
 
             Prop? prop = null;
-            PackedScene? scene = ResourceLoader.Exists(SceneFolder + name + ".tscn") ? GD.Load<PackedScene>(SceneFolder + name + ".tscn") : null;
+            PackedScene? scene = Open(SceneFolder + name + ".tscn");
             if (scene == null)
             {
                 GD.PushWarning("Scenery: missing kit scene " + name);

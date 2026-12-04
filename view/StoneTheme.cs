@@ -21,7 +21,7 @@ namespace Warhost.View
     public static class StoneTheme
     {
         public const string TexRoot = "res://assets/ui/stone/addons/layer_lab/gui_the_stone/textures/";
-        private const string FontPath = "res://assets/fonts/MedievalSharp.ttf";
+        private const string FontPath = "res://assets/fonts/UncialAntiqua.ttf";
 
         /// <summary>How large the pack's art is shown, as a fraction of its drawn size, in canvas units.</summary>
         public const float Scale = 0.3f;

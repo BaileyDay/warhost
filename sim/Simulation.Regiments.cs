@@ -15,6 +15,7 @@ namespace Warhost.Sim
             {
                 ref Regiment reg = ref _regs[r];
                 if (!reg.Alive) continue;
+                TakeNextOrder(r);
                 Pursue(r);
                 MoveAnchor(r);
                 TurnFormation(ref reg);
@@ -32,7 +33,7 @@ namespace Warhost.Sim
                 ref Regiment reg = ref _regs[r];
                 reg.Count = 0;
                 reg.EnRoute = 0;
-                reg.Marching = true;
+                reg.Marching = reg.Team != CreepTeam;       // goblins about their camp amble: no marching pace for them
                 reg.SumX = 0;
                 reg.SumY = 0;
                 reg.MinX = int.MaxValue;
@@ -141,21 +142,33 @@ namespace Warhost.Sim
                 if (!reg.Alive || reg.Count == 0)
                 {
                     reg.Loose = false;
+                    reg.Streams = false;
                     continue;
                 }
-                reg.Loose = fluid && !reg.Arrived && reg.Marching && reg.Mode != RegimentMode.Hold;
+                // A crowd on its way somewhere streams: each soldier goes there by itself.
+                // On an attack-move, engaged soldiers fight and those who can see the fight
+                // wrap around into it (GoalFocus), while unengaged soldiers behind buildings
+                // keep streaming forward rather than snapping back to a frozen anchor.
+                // Goblins are excluded because they amble as a band.
+                reg.CrowdRadius = reg.Formation == Formation.Mob ? MobRadius(reg.Count) : 0;
+                reg.Streams = fluid && reg.Formation == Formation.Mob && reg.Team != CreepTeam
+                    && !reg.Arrived && reg.Mode != RegimentMode.Hold;
+                reg.Loose = !reg.Streams && fluid && !reg.Arrived && reg.Marching && reg.Mode != RegimentMode.Hold;
                 FitToGround(ref reg);
             }
         }
 
-        /// <summary>True if a barracks is forming this regiment up, so it should not be struck off while empty.</summary>
+        /// <summary>True if a barracks or archery range is forming this regiment up, so it should not be struck off while empty.</summary>
         private bool IsBeingMustered(int regiment)
         {
             for (int id = 0; id < _buildingCount; id++)
             {
                 ref Building b = ref _buildings[id];
-                if (b.Working && b.Kind == BuildingKind.Barracks && b.MusterRegiment == regiment && !_teams[b.Team].Defeated
-                    && (b.Queued > 0 || b.AutoTrain)) return true;
+                if (!b.Working || !b.Trains || _teams[b.Team].Defeated) continue;
+                int mustering = b.Kind == BuildingKind.ArcheryRange ? b.MusterArcherRegiment
+                    : b.Kind == BuildingKind.Stables ? b.MusterRiderRegiment
+                    : b.MusterRegiment;
+                if (mustering == regiment && (b.Waiting > 0 || b.AutoTrain)) return true;
             }
             return false;
         }
@@ -203,6 +216,22 @@ namespace Warhost.Sim
         private void ShapePoint(ref Regiment reg, int px, int py, out int x, out int y)
         {
             long dx = (long)px - reg.AnchorX, dy = (long)py - reg.AnchorY;
+            if (reg.Formation == Formation.Mob)
+            {
+                // A crowd: a circle about the anchor with room for everyone, whichever way it faces.
+                long radius = MobRadius(reg.Count);
+                long d2 = dx * dx + dy * dy;
+                if (d2 <= radius * radius)
+                {
+                    x = px;
+                    y = py;
+                    return;
+                }
+                long d = Isqrt(d2);
+                x = reg.AnchorX + (int)(dx * radius / d);
+                y = reg.AnchorY + (int)(dy * radius / d);
+                return;
+            }
             long rightX = -reg.FaceY, rightY = reg.FaceX;
             // Measured from the outline's own centre, which may sit behind and beside the anchor.
             long ahead = (dx * reg.FaceX + dy * reg.FaceY) / Fix.OneRaw + reg.Trail;
@@ -231,6 +260,113 @@ namespace Warhost.Sim
             v += reg.Side;
             x = reg.AnchorX + (int)((reg.FaceX * u + rightX * v) / Fix.OneRaw);
             y = reg.AnchorY + (int)((reg.FaceY * u + rightY * v) / Fix.OneRaw);
+        }
+
+        /// <summary>
+        /// A soldier's own place in a crowd whose middle is at (cx, cy): the same spot in
+        /// the circle for as long as it lives, whoever else is in the crowd (see
+        /// <see cref="InitCrowdHomes"/>).
+        ///
+        /// A crowd on the move streams: every soldier walks to its own place round the
+        /// spot the crowd was sent to. One that is already together therefore walks as it
+        /// stands, each in a straight line at its own pace; one picked from all over the
+        /// map closes up as it goes; and soldiers squeezed into a file by a gap fan out
+        /// again on the far side. Nobody forms up round a leader before setting off.
+        /// </summary>
+        private void CrowdHome(ref Regiment reg, int soldier, int cx, int cy, out int x, out int y)
+        {
+            int radius = Config.SoldierRadius;
+            x = Clamp(cx + (int)((long)_homeX[soldier] * reg.CrowdRadius / Fix.OneRaw), radius, Map.WidthRaw - radius);
+            y = Clamp(cy + (int)((long)_homeY[soldier] * reg.CrowdRadius / Fix.OneRaw), radius, Map.HeightRaw - radius);
+        }
+
+        /// <summary>
+        /// Gives every soldier row a point in the unit circle, spread evenly: row n gets
+        /// the n-th point of a Halton sequence (base 2 for how far out, base 3 for the
+        /// angle), so any run of rows fills the circle without clumps or gaps. It depends
+        /// on the row number alone: nothing here is state, and a death moves nobody else.
+        /// </summary>
+        private void InitCrowdHomes()
+        {
+            _homeX = new int[_capacity];
+            _homeY = new int[_capacity];
+            for (int i = 0; i < _capacity; i++)
+            {
+                // Radical inverse of i + 1 in base 2 and in base 3, as a fraction num / den.
+                long num2 = 0, den2 = 1, num3 = 0, den3 = 1;
+                for (int n = i + 1; n > 0; n /= 2) { num2 = num2 * 2 + n % 2; den2 *= 2; }
+                for (int n = i + 1; n > 0; n /= 3) { num3 = num3 * 3 + n % 3; den3 *= 3; }
+                // Evenly over the area, not over the radius: the root of a uniform number.
+                long radius = Isqrt(num2 * Fix.OneRaw / den2 * Fix.OneRaw);
+                int step = (int)(num3 * AngleTable.Steps / den3);
+                _homeX[i] = (int)(radius * AngleTable.Cos(step) / Fix.OneRaw);
+                _homeY[i] = (int)(radius * AngleTable.Sin(step) / Fix.OneRaw);
+            }
+        }
+
+        /// <summary>How far ahead a streaming soldier looks along its own straight line. Raw Fix.</summary>
+        private const int StreamLook = 16 << Fix.FractionalBits;
+
+        /// <summary>
+        /// May a streaming soldier walk straight at its place, or must it follow the route
+        /// round terrain? Straight if nothing is in the way for the next
+        /// <see cref="StreamLook"/> and going that way gets it nearer by the route's own
+        /// reckoning. The second half is what keeps it out of dead ends: a bay in the
+        /// woods can be clear for sixteen metres toward a place that lies behind its back
+        /// wall, and without the check a soldier walks in, is turned round by the route,
+        /// sees the bay clear again and walks back in, for ever.
+        /// </summary>
+        /// <summary>
+        /// True if a soldier moving from (ax, ay) to (bx, by) along unit vector (dirX, dirY)
+        /// has room for its body on both sides of the line, so it will not clip a building corner.
+        /// </summary>
+        private bool CapsuleClear(int ax, int ay, int bx, int by, int dirX, int dirY)
+        {
+            if (!Map.SegmentClear(ax, ay, bx, by)) return false;
+            int pad = Config.SoldierRadius * 3 / 4;
+            int offX = (int)((long)-dirY * pad / Fix.OneRaw);
+            int offY = (int)((long)dirX * pad / Fix.OneRaw);
+            return Map.SegmentClear(ax + offX, ay + offY, bx + offX, by + offY)
+                && Map.SegmentClear(ax - offX, ay - offY, bx - offX, by - offY);
+        }
+
+        private bool StreamStraight(ref Regiment reg, int px, int py, int placeX, int placeY, int dirX, int dirY, int dist)
+        {
+            int shift = Map.CellShift;
+            int ax = px >> shift, ay = py >> shift, bx = placeX >> shift, by = placeY >> shift;
+            int minX = (ax < bx ? ax : bx) - 1, maxX = (ax < bx ? bx : ax) + 1;
+            int minY = (ay < by ? ay : by) - 1, maxY = (ay < by ? by : ay) + 1;
+            // Nothing at all near the straight line between here and there: fast path.
+            if (Map.CountBlocked(minX, minY, maxX, maxY) == 0) return true;
+
+            if (dist <= StreamLook) return CapsuleClear(px, py, placeX, placeY, dirX, dirY);
+
+            int aimX = px + (int)((long)dirX * StreamLook / Fix.OneRaw);
+            int aimY = py + (int)((long)dirY * StreamLook / Fix.OneRaw);
+            if (!CapsuleClear(px, py, aimX, aimY, dirX, dirY)) return false;
+            // Chasing somebody it can see: the place moves every few ticks, and a route to
+            // each new one would cost more than the dead ends it saved.
+            if (reg.Pursuing) return true;
+
+            FlowField field = _flow.Get(reg.TargetCell);
+            int here = field.Cost[Map.CellIndexOf(px, py)];
+            if (here == FlowField.Unreached) return true;       // no route from here anyway
+            int there = field.Cost[Map.CellIndexOf(aimX, aimY)];
+            // Sixteen metres straight is eight cells, 80 or more by the route's count. Ask for most of it.
+            int gain = (StreamLook >> shift) * FlowField.StraightCost * 6 / 10;
+            return there != FlowField.Unreached && there + gain <= here;
+        }
+
+        /// <summary>
+        /// Radius of the circle a mob of this many stands in, raw Fix: the circle whose
+        /// area gives each soldier one slot spacing squared (pi taken as 355 / 113).
+        /// </summary>
+        private int MobRadius(int count)
+        {
+            long spacing = Config.SlotSpacing;
+            long area = (long)(count < 1 ? 1 : count) * spacing * spacing;     // raw Fix squared
+            int radius = Isqrt(area * 113 / 355);
+            return radius < spacing ? (int)spacing : radius;
         }
 
         /// <summary>World position of a formation slot, raw Fix.</summary>

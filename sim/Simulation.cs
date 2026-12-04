@@ -15,7 +15,9 @@ namespace Warhost.Sim
     /// </summary>
     public sealed partial class Simulation
     {
-        public const int MaxTeams = 8;
+        public const int MaxTeams = 9;
+        /// <summary>Reserved neutral-hostile team index for jungle creeps (Goblins &amp; Shamans).</summary>
+        public const byte CreepTeam = 8;
 
         public readonly SimConfig Config;
         public readonly MapGrid Map;
@@ -42,6 +44,9 @@ namespace Warhost.Sim
         private readonly int[] _free;           // stack of dead indices
         private int _freeCount;
         private readonly int[] _teamAlive = new int[MaxTeams];
+        // Food each side's living soldiers eat. Like the head count it follows from the
+        // soldiers themselves (who are hashed), so it is not hashed again.
+        private readonly int[] _teamFood = new int[MaxTeams];
 
         // ---- per-tick scratch (never read across ticks, not hashed) ---------------------
         private readonly int[] _ordinal;        // position in the regiment's index order
@@ -89,6 +94,8 @@ namespace Warhost.Sim
         private int _shotCount;
 
         // ---- precomputed per unit type ----------------------------------------------------
+        /// <summary>Each soldier row's own place in a crowd, as a point in the unit circle. Raw Fix; fixed for the match.</summary>
+        private int[] _homeX = System.Array.Empty<int>(), _homeY = System.Array.Empty<int>();
         private readonly int[] _unitSpeed;
         private readonly int[] _unitMarchSpeed;
         private readonly int _maxUnitSpeed;
@@ -99,7 +106,7 @@ namespace Warhost.Sim
             Config = config;
             ScenarioName = scenario.Name;
             TeamCount = scenario.TeamCount;
-            if (TeamCount < 1 || TeamCount > MaxTeams) throw new ArgumentException("teamCount must be 1.." + MaxTeams);
+            if (TeamCount < 1 || TeamCount >= MaxTeams) throw new ArgumentException("teamCount must be 1.." + (MaxTeams - 1));
             if (config.Units.Length == 0) throw new ArgumentException("config has no unit types");
 
             // Town plots are terrain, so they have to be known before the map is made.
@@ -175,9 +182,14 @@ namespace Warhost.Sim
                 int cell = Map.NearestOpenCell(scenario.MineX[m].Raw >> Map.CellShift, scenario.MineY[m].Raw >> Map.CellShift);
                 _points[m].X = Map.CellCenter(cell % Map.Width);
                 _points[m].Y = Map.CellCenter(cell / Map.Width);
+                _points[m].Kind = m < scenario.MineIsGoblinCamp.Length && scenario.MineIsGoblinCamp[m]
+                    ? CapturePointKind.GoblinCamp
+                    : CapturePointKind.Mine;
                 _points[m].Owner = -1;
                 _points[m].Taker = -1;
+                _points[m].CampRegiment = -1;
             }
+            InitGoblinCamps();
 
             for (int r = 0; r < scenario.Regiments.Length; r++) SpawnRegiment(scenario.Regiments[r]);
 
@@ -288,7 +300,7 @@ namespace Warhost.Sim
             get
             {
                 int total = 0;
-                for (int t = 0; t < MaxTeams; t++) total += _teamAlive[t];
+                for (int t = 0; t < TeamCount; t++) total += _teamAlive[t];
                 return total;
             }
         }
@@ -317,6 +329,19 @@ namespace Warhost.Sim
                 if (_logCount == _log.Length) Array.Resize(ref _log, _logCount * 2);
                 _log[_logCount++] = command;
             }
+        }
+
+        /// <summary>
+        /// Queues a command only if its tick is still to come, and says whether it did.
+        /// For an online match: there a command that turns up after its tick has run must
+        /// not be quietly moved to the next one, as <see cref="Enqueue"/> does, because the
+        /// other machines ran it on time and the two would no longer agree.
+        /// </summary>
+        public bool TryEnqueue(Command command)
+        {
+            if (command.Tick <= _tick) return false;
+            Enqueue(command);
+            return true;
         }
 
         // ---- tick -----------------------------------------------------------------------------
@@ -388,6 +413,9 @@ namespace Warhost.Sim
 
         private void Apply(ref Command c)
         {
+            // Only a real side gives orders. Without this a command naming the goblins'
+            // team as its player would pass the "your own regiment" check below.
+            if (c.Player >= TeamCount) return;
             if (c.Type >= CommandType.Build)
             {
                 ApplyEconomyCommand(ref c);
@@ -559,6 +587,7 @@ namespace Warhost.Sim
             _enRoute[i] = false;
             _alive[i] = true;
             _teamAlive[reg.Team]++;
+            _teamFood[reg.Team] += stats.Food;
             return i;
         }
 
@@ -654,6 +683,7 @@ namespace Warhost.Sim
         {
             _alive[i] = false;
             _teamAlive[_team[i]]--;
+            _teamFood[_team[i]] -= Config.Units[_unitType[i]].Food;
             _free[_freeCount++] = i;
             _deathX[_deathCount] = _posX[i];
             _deathY[_deathCount] = _posY[i];

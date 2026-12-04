@@ -142,8 +142,10 @@ namespace Warhost.Tests
                 Assert.Equal(6, sim.FreePlots(0));
                 foreach (Plot plot in sim.Plots.ToArray())
                 {
-                    long musterAhead = (long)(plot.MusterX - team.TownX) * fx + (long)(plot.MusterY - team.TownY) * fy;
-                    Assert.True(musterAhead > (30L << 16), "regiments should form up well in front of the town");
+                    // New soldiers gather just outside the door of the building that trained them.
+                    long dx = (long)plot.MusterX - plot.DoorX, dy = (long)plot.MusterY - plot.DoorY;
+                    Assert.True(dx * dx + dy * dy <= (long)F(14).Raw * F(14).Raw, "a gathering place is not beside its own door");
+                    Assert.False(sim.Map.IsBlockedCell(plot.MusterX >> sim.Map.CellShift, plot.MusterY >> sim.Map.CellShift), "a gathering place is on blocked ground");
                 }
             }
         }
@@ -285,10 +287,176 @@ namespace Warhost.Tests
             Assert.Equal(100000 - 6 * rich.Config.BarracksCost, rich.Gold(0));  // the seventh and eighth cost nothing
         }
 
+        [Fact]
+        public void ArchersAreTrainedAtAnArcheryRangeAndNowhereElse()
+        {
+            Simulation sim = new Simulation(TestData.Config(), TwoTowns(gold: 1000, barracks: 1));
+            SimConfig config = sim.Config;
+            int barracks = FirstBarracks(sim, 0);
+            int archerType = config.FindArcherFor(config.FindUnit("human"));
+            Assert.NotEqual(config.FindUnit("human"), archerType);
+
+            // No range yet. A barracks asked for archers trains none and keeps no gold.
+            // (Both sides are paid the same income, so red's gold is the yardstick throughout.)
+            sim.Enqueue(Command.ToBarracks(1, 0, 0, CommandType.TrainArchers, barracks, 10));
+            sim.Tick();
+            Assert.Equal(sim.Gold(1), sim.Gold(0));
+            Assert.Equal(0, sim.Buildings[barracks].QueuedArchers);
+
+            // The range costs its price and takes the next free plot.
+            Assert.Equal(5, sim.FreePlots(0));
+            sim.Enqueue(Command.Build(2, 0, 1, BuildingKind.ArcheryRange));
+            sim.Tick();
+            Assert.Equal(sim.Gold(1) - config.ArcheryRangeCost, sim.Gold(0));
+            Assert.Equal(4, sim.FreePlots(0));
+            Assert.Equal(1, CountBuildings(sim, 0, BuildingKind.ArcheryRange));
+            int range = -1;
+            for (int id = 0; id < sim.Buildings.Length; id++) if (sim.Buildings[id].Team == 0 && sim.Buildings[id].Kind == BuildingKind.ArcheryRange) range = id;
+            Assert.False(sim.Buildings[range].Working);
+
+            // It does not train foot soldiers, and it does train archers.
+            sim.Enqueue(Command.ToBarracks(3, 0, 2, CommandType.Train, range, 10));
+            sim.Enqueue(Command.ToBarracks(3, 0, 3, CommandType.TrainArchers, range, 10));
+            sim.Tick();
+            Assert.Equal(sim.Gold(1) - config.ArcheryRangeCost - 10 * config.SoldierCost, sim.Gold(0));
+            Assert.Equal(0, sim.Buildings[range].Queued);
+            Assert.Equal(10, sim.Buildings[range].QueuedArchers);
+
+            // Nobody comes out until it is built; then ten archers do, and nothing else.
+            TestData.Run(sim, config.ArcheryRangeBuildTicks - 5);
+            Assert.Equal(0, sim.AliveCount(0));
+            TestData.Run(sim, 5 + 12 * config.BarracksSpawnTicks);
+            Assert.True(sim.Buildings[range].Working);
+            Assert.Equal(10, sim.AliveCount(0));
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (sim.Alive[i] && sim.Team[i] == 0) Assert.Equal(archerType, sim.UnitType[i]);
+            }
+            Assert.Equal(0, sim.Buildings[range].QueuedArchers);
+        }
+
+        [Fact]
+        public void AnArcheryRangeKeepsTrainingArchersWhenToldTo()
+        {
+            Simulation sim = new Simulation(TestData.Config(), TwoTowns(gold: 1000, barracks: 0));
+            sim.Enqueue(Command.Build(1, 0, 0, BuildingKind.ArcheryRange));
+            sim.Tick();
+            int range = 0;
+            for (int id = 0; id < sim.Buildings.Length; id++) if (sim.Buildings[id].Team == 0 && sim.Buildings[id].Kind == BuildingKind.ArcheryRange) range = id;
+            sim.Enqueue(Command.ToBarracks(2, 0, 1, CommandType.AutoTrain, range, 1));
+            TestData.Run(sim, sim.Config.ArcheryRangeBuildTicks + 20 * sim.Config.BarracksSpawnTicks);
+
+            int archerType = sim.Config.FindArcherFor(sim.Config.FindUnit("human"));
+            int archers = 0;
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (!sim.Alive[i] || sim.Team[i] != 0) continue;
+                Assert.Equal(archerType, sim.UnitType[i]);
+                archers++;
+            }
+            Assert.True(archers >= 15, "only " + archers + " archers came out");
+        }
+
+        [Fact]
+        public void ARallyWaypointHasNewSoldiersFormUpThere_AndHomeBringsTheNextOnesBack()
+        {
+            Simulation sim = new Simulation(TestData.Config(), TwoTowns(gold: 1000, barracks: 1));
+            int barracks = FirstBarracks(sim, 0);
+            int homeX = sim.Buildings[barracks].MusterX, homeY = sim.Buildings[barracks].MusterY;
+            Assert.False(sim.Buildings[barracks].Waypoint);
+
+            // A place eighty metres out in front of blue's town.
+            sim.Enqueue(Command.RallyPoint(1, 0, 0, barracks, F(230), F(256)));
+            sim.Enqueue(Command.ToBarracks(1, 0, 1, CommandType.Train, barracks, 10));
+            TestData.Run(sim, 1500);
+
+            Building b = sim.Buildings[barracks];
+            Assert.True(b.Waypoint);
+            Assert.True(Math.Abs(b.MusterX - F(230).Raw) < F(4).Raw && Math.Abs(b.MusterY - F(256).Raw) < F(4).Raw, "the waypoint is not where it was put");
+            int out1 = b.MusterRegiment;
+            Assert.True(out1 >= 0);
+            Assert.Equal(10, Soldiers(sim, out1, enRoute: false));       // all ten walked out and joined
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (!sim.Alive[i] || sim.Team[i] != 0) continue;
+                long dx = (long)sim.PosX[i] - b.MusterX, dy = (long)sim.PosY[i] - b.MusterY;
+                Assert.True(dx * dx + dy * dy < (long)F(20).Raw * F(20).Raw, "a soldier is not at the waypoint");
+            }
+
+            // Home again. The ten stay where they are; the next lot gather outside the barracks.
+            sim.Enqueue(Command.ToBarracks(sim.CurrentTick + 1, 0, 2, CommandType.Rally, barracks, -1));
+            sim.Enqueue(Command.ToBarracks(sim.CurrentTick + 1, 0, 3, CommandType.Train, barracks, 5));
+            TestData.Run(sim, 400);
+            b = sim.Buildings[barracks];
+            Assert.False(b.Waypoint);
+            Assert.Equal(homeX, b.MusterX);
+            Assert.Equal(homeY, b.MusterY);
+            Assert.NotEqual(out1, b.MusterRegiment);
+            Assert.Equal(10, Soldiers(sim, out1, enRoute: false));
+            Assert.Equal(5, sim.Regiments[b.MusterRegiment].Count + sim.Regiments[b.MusterRegiment].EnRoute);
+        }
+
+        // ---- goblin camps ----------------------------------------------------------------------------
+
+        [Fact]
+        public void GoblinsWanderAboutTheirCamp_ButNotFarFromIt_AndSomeAlwaysStayOnIt()
+        {
+            // The middle mine is a goblin camp. Nobody else is on the map.
+            ScenarioDef s = TwoTowns();
+            s.MineIsGoblinCamp = new[] { true, false };
+            Simulation sim = new Simulation(TestData.Config(), s);
+            SimConfig config = sim.Config;
+            CapturePoint camp = sim.CapturePoints[0];
+            Assert.Equal(config.GoblinInitialCount, sim.AliveCount(Simulation.CreepTeam));
+
+            long leash = (long)F(config.GoblinWanderRadius + 16).Raw, leash2 = leash * leash;
+            long stray = (long)F(12).Raw, stray2 = stray * stray;
+            long home = (long)F(config.CaptureRadius >> 16).Raw, home2 = home * home;
+            int wandering = 0, looks = 0, stoodStill = 0, moving = 0;
+            System.Collections.Generic.HashSet<long> spots = new System.Collections.Generic.HashSet<long>();
+            for (int t = 0; t < 2400; t++)
+            {
+                sim.Tick();
+                if (t % 20 != 0) continue;
+                looks++;
+                int onCamp = 0, away = 0;
+                for (int i = 0; i < sim.HighWater; i++)
+                {
+                    if (!sim.Alive[i] || sim.Team[i] != Simulation.CreepTeam) continue;
+                    long dx = (long)sim.PosX[i] - camp.X, dy = (long)sim.PosY[i] - camp.Y;
+                    long d2 = dx * dx + dy * dy;
+                    Assert.True(d2 <= leash2, "a goblin strayed " + (Math.Sqrt(d2) / 65536.0).ToString("F0") + " m from its camp at tick " + t);
+                    if (d2 <= home2) onCamp++;
+                    if (d2 > stray2) away++;
+                }
+                Assert.True(onCamp > 0, "nobody was left on the camp at tick " + t);
+                if (away > 0) wandering++;
+
+                ReadOnlySpan<Regiment> regiments = sim.Regiments;
+                for (int r = 0; r < regiments.Length; r++)
+                {
+                    if (!regiments[r].Alive || regiments[r].Team != Simulation.CreepTeam || r == camp.CampRegiment) continue;
+                    spots.Add(((long)regiments[r].GoalX << 32) ^ (uint)regiments[r].GoalY);
+                    if (regiments[r].Arrived) stoodStill++; else moving++;
+                }
+                camp = sim.CapturePoints[0];
+            }
+            _output.WriteLine("goblins away from the camp in " + wandering + " of " + looks + " looks; bands seen standing " + stoodStill + " times and walking " + moving
+                + "; " + spots.Count + " different spots; " + sim.AliveCount(Simulation.CreepTeam) + " goblins after " + sim.CapturePoints[0].Wave + " waves");
+
+            Assert.True(wandering * 3 > looks, "goblins were away from the camp in only " + wandering + " of " + looks + " looks");
+            // Naturally: they go to many different places, and spend time both walking and standing about.
+            Assert.True(spots.Count >= 8, "the bands only ever went to " + spots.Count + " spots");
+            Assert.True(stoodStill > looks / 4 && moving > looks / 4, "standing " + stoodStill + ", walking " + moving);
+            // Nobody was there to fight: none have died, and two more lots have come.
+            Assert.Equal(3, sim.CapturePoints[0].Wave);
+            Assert.Equal(config.GoblinInitialCount * 3 + config.GoblinWaveStep * 3, sim.AliveCount(Simulation.CreepTeam));
+        }
+
         // ---- training and reinforcements -------------------------------------------------------------
 
         [Fact]
-        public void TrainedSoldiersWalkOutAndFormANewRegimentInFrontOfTheTown()
+        public void TrainedSoldiersWalkOutAndGatherOutsideTheirBuilding()
         {
             Simulation sim = new Simulation(TestData.Config(), TwoTowns(gold: 1000));
             int barracks = FirstBarracks(sim, 0);
@@ -306,9 +474,12 @@ namespace Warhost.Tests
             int regiment = sim.Buildings[barracks].MusterRegiment;
             Assert.True(regiment >= 0 && sim.Regiments[regiment].Alive);
             Assert.Equal("human", sim.Config.Units[sim.Regiments[regiment].UnitType].Name);
-            // It forms up at the barracks's muster point, out in front of the town.
-            Assert.Equal(sim.Buildings[barracks].MusterX, sim.Regiments[regiment].AnchorX);
-            Assert.True(sim.Regiments[regiment].AnchorX > sim.TeamInfo(0).TownX + (40 << 16));
+            // It gathers at the barracks's own gathering place, a few steps from its door.
+            Building built = sim.Buildings[barracks];
+            Assert.Equal(built.MusterX, sim.Regiments[regiment].AnchorX);
+            Assert.Equal(built.MusterY, sim.Regiments[regiment].AnchorY);
+            long doorX = (long)built.MusterX - built.DoorX, doorY = (long)built.MusterY - built.DoorY;
+            Assert.True(doorX * doorX + doorY * doorY <= (long)F(14).Raw * F(14).Raw, "the gathering place is not beside the door");
 
             TestData.Run(sim, 900);
             Assert.Equal(20, Soldiers(sim, regiment, enRoute: false));          // everyone arrived and fell in

@@ -33,12 +33,27 @@ namespace Warhost.Sim
         Build = 5,
         /// <summary>Pay for soldiers at a barracks. Regiment is the building, X how many.</summary>
         Train = 6,
-        /// <summary>Tell a barracks to keep training while there is gold. Regiment is the building, X is 1 or 0.</summary>
+        /// <summary>Tell a barracks or archery range to keep training while there is gold. Regiment is the building, X is 1 or 0.</summary>
         AutoTrain = 7,
-        /// <summary>Tell a barracks where to send soldiers. Regiment is the building, X a regiment or -1 for home.</summary>
+        /// <summary>Tell a barracks or archery range where to send soldiers. Regiment is the building, X a regiment or -1 for home.</summary>
         Rally = 8,
-        /// <summary>Pay for ranged archers at a barracks. Regiment is the building, X how many.</summary>
+        /// <summary>Pay for ranged archers at an archery range. Regiment is the building, X how many.</summary>
         TrainArchers = 9,
+        /// <summary>Pay for mounted riders at a stables. Regiment is the building, X how many.</summary>
+        TrainRiders = 10,
+        /// <summary>
+        /// Tell a barracks, archery range or stables to form its new soldiers up at a place
+        /// on the map. Regiment is the building, X and Y the place. Rally with -1 sends them
+        /// home again.
+        /// </summary>
+        RallyPoint = 11,
+        /// <summary>
+        /// Give the match up: the side counts as defeated from this tick, as if its
+        /// headquarters had fallen. What a player who surrenders or leaves an online match
+        /// sends (the server sends it for one whose connection is lost for good). Its
+        /// soldiers and buildings stay where they are.
+        /// </summary>
+        Resign = 12,
     }
 
     /// <summary>
@@ -122,7 +137,7 @@ namespace Warhost.Sim
             return c;
         }
 
-        /// <summary>For Train, AutoTrain and Rally: an order to one barracks with one number.</summary>
+        /// <summary>For Train, TrainArchers, AutoTrain and Rally: an order to one barracks or archery range with one number.</summary>
         public static Command ToBarracks(int tick, byte player, int sequence, CommandType type, int building, int value)
         {
             Command c = default;
@@ -132,6 +147,20 @@ namespace Warhost.Sim
             c.Type = type;
             c.Regiment = (short)building;
             c.X = value;
+            return c;
+        }
+
+        /// <summary>A rally waypoint: one training building's new soldiers are to form up at this place.</summary>
+        public static Command RallyPoint(int tick, byte player, int sequence, int building, Fix x, Fix y)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = CommandType.RallyPoint;
+            c.Regiment = (short)building;
+            c.X = x.Raw;
+            c.Y = y.Raw;
             return c;
         }
 

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The dedicated server: a console program players' games connect to. It relays
+    orders in step and never runs the simulation. References /net (and through it
+    /sim, for the shape of an order); never Godot.
+
+    How to build one for a Linux machine is in server/README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Warhost.Server</AssemblyName>
+    <RootNamespace>Warhost.Server</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Configurations>Debug;Release;ExportDebug;ExportRelease</Configurations>
+    <Optimize Condition=" '$(Configuration)' == 'ExportRelease' ">true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../net/Warhost.Net.csproj" />
+  </ItemGroup>
+</Project>

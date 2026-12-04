@@ -18,15 +18,19 @@ namespace Warhost.View
         private const int StainFloatsPerInstance = 16;  // 12 transform + 4 color
         private const int DropletBudget = 16384;
         private const int DropletsPerFrame = 1800;
-        // Kept low on purpose (the owner found 12 and 36 "a fountain"): a few drops off a
-        // blow, a short burst on a kill, and none of it thrown much above the wound.
-        private const int DropletsPerHit = 3;
-        private const int DropletsPerDeath = 10;
+        // Two amounts. The light one is kept low on purpose (the owner found 12 and 36 "a
+        // fountain"): a few drops off a blow, a short burst on a kill. The heavy one is what
+        // the owner then asked for ("more blood and dismemberment") and is the default; it
+        // is still under the fountain. Neither throws blood much above the wound.
+        private const int DropletsPerHit = 3, HeavyDropletsPerHit = 6;
+        private const int DropletsPerDeath = 10, HeavyDropletsPerDeath = 20;
+        // Heavy only: drops cast off along the line of a killing blow, as marks on the ground.
+        private const int CastOffStains = 3;
         private const float DropletRange = 360f;
 
         private const int FirstStainCapacity = 4096;
         private const int StainLimit = 60000;
-        private const float StainChancePerHit = 0.28f;
+        private const float StainChancePerHit = 0.28f, HeavyStainChancePerHit = 0.5f;
         private const int MaxGrowingPools = 256;
 
         // Vivid wet blood palettes: Humans/Elves = rich arterial crimson, Orcs = dark green-black ichor.
@@ -37,6 +41,8 @@ namespace Warhost.View
 
         /// <summary>When off: no droplets, and the stains are hidden (still recorded).</summary>
         public bool Enabled = true;
+        /// <summary>More of everything: see the two amounts above. (Settings: "Heavy gore".)</summary>
+        public bool Heavy = true;
 
         private GpuParticles3D? _crimsonDroplets;
         private GpuParticles3D? _orcDroplets;
@@ -159,7 +165,12 @@ namespace Warhost.View
             });
         }
 
-        private static Color StainColorForUnit(int unit) { return unit == 1 ? OrcIchorStain : CrimsonStain; }
+        // Per unit type, whether it bleeds green (SoldierLayer.BleedsGreen), filled from the first Collect.
+        private bool[] _greenBlood = System.Array.Empty<bool>();
+
+        private bool Green(int unit) { return unit >= 0 && unit < _greenBlood.Length && _greenBlood[unit]; }
+
+        private Color StainColorForUnit(int unit) { return Green(unit) ? OrcIchorStain : CrimsonStain; }
 
         /// <summary>Called by GoreLayer when a flying body part bounces on the grass.</summary>
         public void AddBounceStain(Vector3 at, int unit)
@@ -171,6 +182,11 @@ namespace Warhost.View
         public void Collect(Simulation sim, float cameraDistance)
         {
             bool particles = Enabled && _crimsonDroplets != null && _orcDroplets != null && cameraDistance < DropletRange;
+            if (_greenBlood.Length != sim.Config.Units.Length)
+            {
+                _greenBlood = new bool[sim.Config.Units.Length];
+                for (int u = 0; u < _greenBlood.Length; u++) _greenBlood[u] = SoldierLayer.BleedsGreen(sim.Config.Units[u].Name);
+            }
             var hitUnits = sim.HitUnit;
             var deathUnits = sim.DeathUnit;
             var deathFromX = sim.DeathFromX;
@@ -183,9 +199,9 @@ namespace Warhost.View
                 blow = blow.LengthSquared() > 0f ? blow.Normalized() : Vector3.Right;
                 int unit = hitUnits[h];
 
-                if (particles) Spray(unit == 1 ? _orcDroplets! : _crimsonDroplets!, at, blow, DropletsPerHit, 1.0f);
+                if (particles) Spray(Green(unit) ? _orcDroplets! : _crimsonDroplets!, at, blow, Heavy ? HeavyDropletsPerHit : DropletsPerHit, 1.0f);
 
-                if (_random.NextDouble() < StainChancePerHit && StainCount < StainLimit)
+                if (_random.NextDouble() < (Heavy ? HeavyStainChancePerHit : StainChancePerHit) && StainCount < StainLimit)
                 {
                     AddStain(at + blow * Range(0.3f, 1.6f), Range(0.55f, 1.25f), StainColorForUnit(unit), grow: false);
                 }
@@ -198,10 +214,44 @@ namespace Warhost.View
                 blow = blow.LengthSquared() > 0f ? blow.Normalized() : Vector3.Zero;
                 int unit = deathUnits[d];
 
-                if (particles) Spray(unit == 1 ? _orcDroplets! : _crimsonDroplets!, at, blow, DropletsPerDeath, 1.2f);
+                if (particles) Spray(Green(unit) ? _orcDroplets! : _crimsonDroplets!, at, blow, Heavy ? HeavyDropletsPerDeath : DropletsPerDeath, 1.2f);
                 AddStain(at + new Vector3(Range(-0.25f, 0.25f), 0f, Range(-0.25f, 0.25f)),
-                    Range(1.7f, 3.1f), StainColorForUnit(unit), grow: true);
+                    Heavy ? Range(2.2f, 3.8f) : Range(1.7f, 3.1f), StainColorForUnit(unit), grow: true);
+                if (Heavy && blow != Vector3.Zero && StainCount < StainLimit)
+                {
+                    // Cast off the blade: a line of smaller marks carried on past the body.
+                    Vector3 across = new Vector3(-blow.Z, 0f, blow.X);
+                    for (int n = 0; n < CastOffStains; n++)
+                    {
+                        AddStain(at + blow * Range(0.9f, 3.6f) + across * Range(-0.5f, 0.5f), Range(0.35f, 0.8f), StainColorForUnit(unit), grow: false);
+                    }
+                }
             }
+        }
+
+        /// <summary>
+        /// Blood thrown from an exact place with a speed of its own: a stump's jet, the
+        /// spray off a limb in the air. `scatter` is how far each drop's speed strays.
+        /// </summary>
+        public void Spurt(Vector3 from, Vector3 velocity, bool green, int count, float scatter)
+        {
+            GpuParticles3D? emitter = green ? _orcDroplets : _crimsonDroplets;
+            if (!Enabled || emitter == null) return;
+            const uint flags = (uint)(GpuParticles3D.EmitFlags.Position | GpuParticles3D.EmitFlags.Velocity);
+            for (int n = 0; n < count; n++)
+            {
+                if (_launchedDropletsThisFrame >= DropletsPerFrame) return;
+                _launchedDropletsThisFrame++;
+                Vector3 stray = new Vector3(Range(-scatter, scatter), Range(-scatter, scatter), Range(-scatter, scatter));
+                emitter.EmitParticle(new Transform3D(Basis.Identity, from), velocity + stray, Colors.White, Colors.White, flags);
+            }
+        }
+
+        /// <summary>A mark on the ground from something other than a blow: a severed part landing, a stump at rest. `grow` makes it a pool that spreads.</summary>
+        public void Splat(Vector3 at, float size, bool green, bool grow)
+        {
+            if (StainCount >= StainLimit) return;
+            AddStain(at, size, green ? OrcIchorStain : CrimsonStain, grow);
         }
 
         public override void _Process(double delta)

@@ -15,7 +15,7 @@ namespace Warhost.View
         private const int MaxActiveGibs = 512;
         private const int FirstSettledCapacity = 512;
         private const int MaxSettledPerType = 8192;
-        private const float DismemberChance = 0.35f;
+        private const float DismemberChance = 0.35f, HeavyDismemberChance = 0.5f;
         private const float WeaponDropChance = 0.20f;
 
         private const int GibHumanHead = 0;
@@ -45,6 +45,8 @@ namespace Warhost.View
 
         public bool Enabled = true;
         public bool ShowSettled = true;
+        /// <summary>More of it, and matched to the bodies: see CollectDeaths. (Settings: "Heavy gore".)</summary>
+        public bool Heavy = true;
 
         private struct ActiveGib
         {
@@ -147,8 +149,27 @@ namespace Warhost.View
             };
         }
 
-        /// <summary>Spawns flying body parts & weapons for this tick's kills.</summary>
-        public void CollectDeaths(Simulation sim, float cameraDistance)
+        /// <summary>The gibs a unit type can give: 0 human, 1 orc, 2 elf, or -1 for none of them.</summary>
+        private static int GibFaction(Simulation sim, int unitType, out bool infantry)
+        {
+            string name = unitType >= 0 && unitType < sim.Config.Units.Length ? sim.Config.Units[unitType].Name : "";
+            infantry = name == "human" || name == "orc" || name == "elf";
+            // A rider's head is two metres up and his body stays whole on the mount; goblins
+            // have no gib models of their own.
+            if (name.Contains("rider") || name.StartsWith("goblin")) return -1;
+            if (name.StartsWith("orc")) return 1;
+            if (name.StartsWith("elf")) return 2;
+            return 0;
+        }
+
+        /// <summary>
+        /// Spawns flying body parts & weapons for this tick's kills. Runs after
+        /// SoldierLayer.CollectDeaths, which says what became of each body. With heavy
+        /// gore on, a body that became a ragdoll loses its own head and limbs there
+        /// (RagdollLayer), so here it only throws meat; and a toppled body whose head is
+        /// thrown from here has it taken off, where before the head flew and the body kept it.
+        /// </summary>
+        public void CollectDeaths(Simulation sim, float cameraDistance, SoldierLayer soldiers)
         {
             if (!Enabled || cameraDistance > 320f) return;
 
@@ -160,7 +181,11 @@ namespace Warhost.View
             {
                 Vector3 ground = FixView.ToGround(sim.DeathX[d], sim.DeathY[d]);
                 int team = sim.DeathTeam[d];
-                int unit = unitSpan[d] < 3 ? unitSpan[d] : 0;
+                // By what the unit is, not its number in the data: archers, riders and goblins
+                // used to come out as human peasants here, straw hat, pitchfork and red blood.
+                // Only the three infantry carry what the gib weapons show.
+                int unit = GibFaction(sim, unitSpan[d], out bool infantry);
+                if (unit < 0) continue;
                 Color teamCol = TeamColors.Body[team];
                 Color meatCol = unit == 1 ? OrcIchorMeat : CrimsonMeat;
 
@@ -172,12 +197,19 @@ namespace Warhost.View
                     blow = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 }
 
+                if (Heavy && soldiers.DeathWasRagdoll(d))
+                {
+                    if (_rng.NextDouble() < 0.5) SpawnChunkBurst(unit, ground + new Vector3(0f, 1.0f, 0f), blow, meatCol, 1 + _rng.Next(2));
+                    continue;
+                }
+
                 double roll = _rng.NextDouble();
-                if (roll < DismemberChance)
+                if (roll < (Heavy ? HeavyDismemberChance : DismemberChance))
                 {
                     double kind = _rng.NextDouble();
                     if (kind < 0.42)
                     {
+                        if (Heavy) soldiers.Behead(d);
                         // Decapitation! High spinning head + 2 meat chunks.
                         int headType = unit == 1 ? GibOrcHead : (unit == 2 ? GibElfHead : GibHumanHead);
                         Spawn(headType, unit, ground + new Vector3(0f, 1.32f, 0f),
@@ -191,7 +223,7 @@ namespace Warhost.View
                             blow * Range(2.8f, 6.2f) + Vector3.Up * Range(3.2f, 6.2f), unit == 1 ? 1.2f : 1.0f, teamCol);
                         SpawnChunkBurst(unit, ground + new Vector3(0f, 0.90f, 0f), blow, meatCol, 2);
                     }
-                    else
+                    else if (infantry)
                     {
                         // Dramatic weapon fling + meat chunk.
                         int wType = unit == 1 ? GibWeaponOrc : (unit == 2 ? GibWeaponElf : GibWeaponHuman);
@@ -200,7 +232,7 @@ namespace Warhost.View
                         SpawnChunkBurst(unit, ground + new Vector3(0f, 0.95f, 0f), blow, meatCol, 1);
                     }
                 }
-                else if (_rng.NextDouble() < WeaponDropChance)
+                else if (infantry && _rng.NextDouble() < WeaponDropChance)
                 {
                     // Dropped weapon clattering off to the side.
                     int wType = unit == 1 ? GibWeaponOrc : (unit == 2 ? GibWeaponElf : GibWeaponHuman);
@@ -260,7 +292,7 @@ namespace Warhost.View
                 g.Pos += g.Vel * dt;
                 g.Rot += g.Spin * dt;
 
-                float restY = g.Type >= GibWeaponHuman ? 0.06f : 0.09f;
+                float restY = g.Type >= GibWeaponHuman ? 0.04f : 0.09f;
                 if (g.Pos.Y <= restY)
                 {
                     g.Pos.Y = restY;
@@ -320,7 +352,9 @@ namespace Warhost.View
             int idx = _settledCount[t];
             int o = idx * FloatsPerInstance;
             // Flatten weapons slightly on the ground; heads/chunks keep their tumble angle.
-            Vector3 finalRot = t >= GibWeaponHuman ? new Vector3(0f, g.Rot.Y, Mathf.Pi * 0.5f) : g.Rot;
+            // (Weapons are built lying in the x-z plane: the quarter turn about z this used to
+            // add stood every dropped weapon upright, half in the ground.)
+            Vector3 finalRot = t >= GibWeaponHuman ? new Vector3(0f, g.Rot.Y, 0f) : g.Rot;
             Basis basis = Basis.FromEuler(finalRot) * Basis.FromScale(new Vector3(g.Scale, g.Scale, g.Scale));
             float packedA = SoldierLayer.PackCustomA(0.55f, false, false, false, 0, 0f);
 

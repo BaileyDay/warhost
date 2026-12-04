@@ -26,6 +26,8 @@ namespace Warhost.Sim
         public int SpeedPerTick;
         /// <summary>Ranged attack reach in world units, raw Fix. 0 means melee (contact range only).</summary>
         public int Range;
+        /// <summary>How much food one of these eats: its share of the army a side can feed. A rider eats for two.</summary>
+        public int Food;
 
         /// <summary>The faction's name as shown to the player, such as "Elves".</summary>
         public string Faction;
@@ -130,9 +132,34 @@ namespace Warhost.Sim
         public int BarracksCost;
         public int BarracksBuildTicks;
         public int BarracksSpawnTicks;
+        public int ArcheryRangeHealth;
+        public int ArcheryRangeCost;
+        public int ArcheryRangeBuildTicks;
+        public int StablesHealth;
+        public int StablesCost;
+        public int StablesBuildTicks;
+        public int RiderCost;
         public int CaptureRadius;
         public int CaptureThreshold;
         public int CaptureRateCap;
+
+        // Food: how big an army a side can keep
+        /// <summary>Food a standing headquarters supplies.</summary>
+        public int HqFood;
+        /// <summary>Food each finished farm in a side's town supplies.</summary>
+        public int FarmFood;
+        public int FarmCost;
+        public int FarmBuildTicks;
+        public int FarmHealth;
+
+        // Center jungle creep goblin encampment
+        public int GoblinCampIncome;
+        public int GoblinInitialCount;
+        public int GoblinWaveStep;
+        public int GoblinSpawnTicks;
+        public int GoblinMaxAlive;
+        /// <summary>How far from their camp, in whole metres, goblins wander.</summary>
+        public int GoblinWanderRadius;
 
         public UnitStats[] Units = System.Array.Empty<UnitStats>();
 
@@ -150,6 +177,14 @@ namespace Warhost.Sim
         {
             if (baseUnitType < 0 || baseUnitType >= Units.Length) return baseUnitType;
             int idx = FindUnit(Units[baseUnitType].Name + "_archer");
+            return idx >= 0 ? idx : baseUnitType;
+        }
+
+        /// <summary>Returns the mounted rider unit index for a faction's base unit type, or falls back to baseUnitType.</summary>
+        public int FindRiderFor(int baseUnitType)
+        {
+            if (baseUnitType < 0 || baseUnitType >= Units.Length) return baseUnitType;
+            int idx = FindUnit(Units[baseUnitType].Name + "_rider");
             return idx >= 0 ? idx : baseUnitType;
         }
     }

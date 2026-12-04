@@ -81,6 +81,10 @@ namespace Warhost.Sim
                         c.X.ToString(CultureInfo.InvariantCulture),
                         c.Y.ToString(CultureInfo.InvariantCulture),
                         ((int)c.Formation).ToString(CultureInfo.InvariantCulture),
+                        // Soldiers picked by hand, as "12,13,40", or "-" for an order to a regiment.
+                        c.Soldiers == null ? "-" : string.Join(",", c.Soldiers),
+                        // "q" for an order given with "do this next", "-" for a plain one.
+                        c.Queued ? "q" : "-",
                     }));
                 }
                 w.WriteEndArray();
@@ -114,7 +118,7 @@ namespace Warhost.Sim
             for (int i = 0; i < r.Commands.Length; i++)
             {
                 string[] f = (commands[i].GetString() ?? "").Split(' ');
-                if (f.Length != 8) throw new FormatException("replay command " + i + " should have 8 fields");
+                if (f.Length < 8 || f.Length > 10) throw new FormatException("replay command " + i + " should have 8 to 10 fields");
                 Command c = default;
                 c.Tick = int.Parse(f[0], CultureInfo.InvariantCulture);
                 c.Player = byte.Parse(f[1], CultureInfo.InvariantCulture);
@@ -124,6 +128,13 @@ namespace Warhost.Sim
                 c.X = int.Parse(f[5], CultureInfo.InvariantCulture);
                 c.Y = int.Parse(f[6], CultureInfo.InvariantCulture);
                 c.Formation = (Formation)int.Parse(f[7], CultureInfo.InvariantCulture);
+                c.Queued = f.Length == 10 && f[9] == "q";
+                if (f.Length >= 9 && f[8] != "-")
+                {
+                    string[] picked = f[8].Length == 0 ? Array.Empty<string>() : f[8].Split(',');
+                    c.Soldiers = new int[picked.Length];
+                    for (int k = 0; k < picked.Length; k++) c.Soldiers[k] = int.Parse(picked[k], CultureInfo.InvariantCulture);
+                }
                 r.Commands[i] = c;
             }
 

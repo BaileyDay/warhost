@@ -9,13 +9,14 @@ namespace Warhost.Runner
     /// <summary>
     /// Runs the simulation with no game window.
     ///
-    ///   run     scenario [--ticks N] [--record file]   print the state hash every few ticks
+    ///   run     scenario [--ticks N] [--record file] [--ai easy|medium|hard]   print the state hash every few ticks
     ///
     /// A scenario is a name from data/scenarios, a path to a file, or a generated map
     /// written as generated:PLAYERS:SEED (for example generated:4:1234).
     ///
     ///   replay  file                                    play a recording and check every hash
     ///   bench   [scenario] [--ticks N]                  time the ticks and each step inside them
+    ///   balance show | duel | card | matches | trace | search    measure the units and peoples against each other (see Balance.cs)
     ///
     /// Add --data DIR to any command to use a data folder other than the repository's.
     /// Hashes go to standard output and nothing else does, so two runs can be compared
@@ -39,8 +40,11 @@ namespace Warhost.Runner
         private static int Run(string[] args)
         {
             string command = args.Length > 0 ? args[0] : "";
+            // Measuring the units against each other has options of its own: see Balance.cs.
+            if (command == "balance") return Balance.Run(args.AsSpan(1).ToArray(), FindDataDir());
             string? target = null, dataDir = null, recordTo = null;
             int ticks = -1;
+            AiLevel level = AiLevel.Medium;
             for (int i = 1; i < args.Length; i++)
             {
                 switch (args[i])
@@ -48,6 +52,10 @@ namespace Warhost.Runner
                     case "--ticks": ticks = int.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                     case "--data": dataDir = Next(args, ref i); break;
                     case "--record": recordTo = Next(args, ref i); break;
+                    case "--ai":
+                        if (!Enum.TryParse(Next(args, ref i), true, out level) || !Enum.IsDefined(typeof(AiLevel), level))
+                            return Usage("--ai is easy, medium or hard");
+                        break;
                     default:
                         if (args[i].StartsWith("--", StringComparison.Ordinal)) return Usage("unknown option " + args[i]);
                         if (target != null) return Usage("unexpected argument " + args[i]);
@@ -61,7 +69,7 @@ namespace Warhost.Runner
             {
                 case "run":
                     if (target == null) return Usage("run needs a scenario");
-                    return RunScenario(data, target, ticks < 0 ? 1000 : ticks, recordTo);
+                    return RunScenario(data, target, ticks < 0 ? 1000 : ticks, recordTo, level);
                 case "replay":
                     if (target == null) return Usage("replay needs a file");
                     return PlayReplay(data, target);
@@ -81,7 +89,7 @@ namespace Warhost.Runner
         private static int Usage(string problem)
         {
             Console.Error.WriteLine("error: " + problem);
-            Console.Error.WriteLine("usage: run <scenario> [--ticks N] [--record file] | replay <file> | bench [scenario] [--ticks N]   (any: --data DIR)");
+            Console.Error.WriteLine("usage: run <scenario> [--ticks N] [--record file] [--ai easy|medium|hard] | replay <file> | bench [scenario] [--ticks N]   (any: --data DIR)");
             return 2;
         }
 
@@ -103,9 +111,9 @@ namespace Warhost.Runner
 
         // ---- run ----------------------------------------------------------------------------------
 
-        private static int RunScenario(GameData data, string scenarioName, int ticks, string? recordTo)
+        private static int RunScenario(GameData data, string scenarioName, int ticks, string? recordTo, AiLevel level)
         {
-            Simulation sim = data.Start(scenarioName, out ulong fingerprint, out AiDirector ai);
+            Simulation sim = data.Start(scenarioName, out ulong fingerprint, out AiDirector ai, level);
             ReplayRecorder recorder = new ReplayRecorder();
 
             Console.WriteLine("0 " + sim.ComputeHash().ToString("X16", CultureInfo.InvariantCulture));
@@ -300,7 +308,7 @@ namespace Warhost.Runner
         }
 
         /// <summary>Starts a scenario, with a computer player for every side the scenario marks as one.</summary>
-        public Simulation Start(string scenario, out ulong fingerprint, out AiDirector ai)
+        public Simulation Start(string scenario, out ulong fingerprint, out AiDirector ai, AiLevel level = AiLevel.Medium)
         {
             SimConfig config = JsonLoader.LoadConfig(_simJson, _unitsJson);
             ScenarioDef def;
@@ -318,7 +326,7 @@ namespace Warhost.Runner
                 fingerprint = Replay.Fingerprint(_simJson, _unitsJson, scenarioJson);
                 def = JsonLoader.LoadScenario(scenarioJson);
             }
-            ai = new AiDirector(def);
+            ai = new AiDirector(def, -1, level);
             return new Simulation(config, def);
         }
     }

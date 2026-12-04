@@ -35,6 +35,8 @@ namespace Warhost.Sim
         public int GoalX, GoalY;
         /// <summary>Attack-moving, and gone after an enemy it could see: its target is that enemy, not its goal.</summary>
         public bool Pursuing;
+        /// <summary>Orders waiting their turn, given with "do this next". See Simulation.Paths.</summary>
+        public int QueueCount;
         /// <summary>The route being walked: how many waypoints it has and which one is next.</summary>
         public int WayCount, WayIndex;
         /// <summary>Ticks the anchor has stood waiting for the body of the regiment to catch up.</summary>
@@ -65,6 +67,14 @@ namespace Warhost.Sim
         /// Worked out afresh every tick.
         /// </summary>
         public bool Loose;
+        /// <summary>
+        /// A crowd on the move: every soldier makes its own way to the place the group
+        /// was sent, and nobody follows the anchor. See <c>Simulation.CrowdHome</c>.
+        /// Worked out afresh every tick.
+        /// </summary>
+        public bool Streams;
+        /// <summary>For a crowd: the radius of the circle it stands in, raw Fix.</summary>
+        public int CrowdRadius;
         /// <summary>The direction the anchor moved this tick (unit vector), or zero.</summary>
         public int MoveDirX, MoveDirY;
         /// <summary>The width the formation would have on open ground.</summary>
@@ -102,6 +112,15 @@ namespace Warhost.Sim
                 // Row r holds 2r + 1 soldiers, so r rows hold r * r.
                 rows = (int)Fix.SqrtFloor((ulong)(count - 1)) + 1;
                 columns = 2 * rows - 1;
+                return;
+            }
+
+            if (formation == Formation.Mob)
+            {
+                // As near square as it goes. Only used for a place to head for from far
+                // off: once there, a mob has no rows or columns (see ShapePoint).
+                columns = (int)Fix.SqrtFloor((ulong)(count - 1)) + 1;
+                rows = (count + columns - 1) / columns;
                 return;
             }
 

@@ -16,8 +16,6 @@ namespace Warhost.View
         {
             "war", "battlefield", "sandbox", "line_vs_column", "head_on", "flank", "chokepoint", "long_war", "benchmark_10k", "archers_demo",
         };
-        /// <summary>In a match with towns, the side the person plays. The computer plays the rest.</summary>
-        private const int HumanTeam = 0;
         private const int TrainBatch = 25;
         private const string ReplayFolder = "user://replays";
         private const string ReplayFile = ReplayFolder + "/last.json";
@@ -54,6 +52,12 @@ namespace Warhost.View
 
         private CameraRig _rig = null!;
         private TerrainLayer _terrain = null!;
+        private LookLayer _looks = null!;
+        // A look asked for on the command line (`--look=NAME`) or flipped to with L: it
+        // stands in for the saved setting for this run only.
+        private string _lookOverride = "";
+        private string _lookInSettings = "";
+        private bool _takingPictures;
         private SceneryLayer _scenery = null!;
         private SoldierLayer _soldiers = null!;
         private BloodLayer _blood = null!;
@@ -62,15 +66,32 @@ namespace Warhost.View
         private RagdollLayer _ragdolls = null!;
         private BuildingLayer _buildings = null!;
         private AiDirector? _ai;
+        /// <summary>How well the computer's sides play. Chosen on the main menu, or with `-- --ai=hard`.</summary>
+        private AiLevel _aiLevel = AiLevel.Medium;
 
         // The town panel: gold, and the few things a town can be told to do.
         private PanelContainer _townPanel = null!;
         private Label _factionLabel = null!, _goldLabel = null!, _incomeLabel = null!, _minesLabel = null!, _armyLabel = null!;
         private Label _barracksLabel = null!, _queueLabel = null!;
+        private Label _foodLabel = null!;
+        private bool _foodWasShort;         // the player has been told their army is as big as they can feed
+        private static readonly Color FoodShort = new Color(1.00f, 0.52f, 0.40f);
         private Control _resourceRow = null!;
         private Control _bannerPanel = null!;
         private Label _banner = null!, _bannerNote = null!;
-        private Button _buildButton = null!, _trainButton = null!, _trainArchersButton = null!, _autoButton = null!, _rallyButton = null!, _homeButton = null!;
+        private ActionButton _buildButton = null!, _buildRangeButton = null!, _buildStablesButton = null!, _buildFarmButton = null!;
+        private ActionButton _trainButton = null!, _trainArchersButton = null!, _trainRidersButton = null!, _autoButton = null!;
+        /// <summary>
+        /// Buildings the player has clicked on, as in any strategy game: a right-click on the
+        /// ground then sets their rally point. View only, like the soldiers that are picked.
+        /// </summary>
+        private readonly System.Collections.Generic.List<int> _pickedBuildings = new System.Collections.Generic.List<int>();
+        private Label _townHint = null!;
+        /// <summary>Under each train button: how many of that kind are being trained right now.</summary>
+        /// <summary>The town button the pointer is on, if any: the line under the card describes it.</summary>
+        private ActionButton? _hoverAction;
+        /// <summary>The unit the town buttons' widths were last worked out for (-1: not yet).</summary>
+        private int _townButtonsFor = -1;
         private bool _autoButtonStyledOn;
         private RegimentOverlay _regimentLayer = null!;
         private Label _overlay = null!;
@@ -138,7 +159,11 @@ namespace Warhost.View
             AddChild(_ragdolls);
             AddChild(_soldiers);
             AddChild(_rig);
+            _looks = new LookLayer { Name = "Looks" };
+            _looks.Bind(_terrain, _rig);
+            AddChild(_looks);
             _soldiers.Ragdolls = _ragdolls;
+            _ragdolls.Blood = _blood;
 
             _uiAudio = new UiAudio { Name = "UiAudio" };
             AddChild(_uiAudio);
@@ -205,6 +230,12 @@ namespace Warhost.View
             _menu.Changed += ApplySettings;
             _menu.GenerateRequested += (players, style) =>
             {
+                if (_netMatch)
+                {
+                    // It would throw the online match away without a word.
+                    Notice("You are in an online match. \"Main menu\" leaves it.");
+                    return;
+                }
                 _menu.Close();
                 _generateStyle = style;
                 LeaveMainMenu();
@@ -220,24 +251,46 @@ namespace Warhost.View
             AddChild(_mainMenu);
             _mainMenu.Build(_uiAudio);
             _mainMenu.SettingsRequested += ToggleMenu;
-            _mainMenu.StartRequested += recipe =>
+            _mainMenu.StartRequested += (recipe, level) =>
             {
+                _aiLevel = level;
                 _generateStyle = recipe.Style;
                 _generateFactions = recipe.Factions;
                 LeaveMainMenu();
                 StartGenerated(recipe.Players, recipe.Seed);
             };
+            BuildOnline();
             ApplySettings();
 
             // The game opens on the main menu, with a battle running behind it.
             // (Unless it was started to take pictures: see TownShots.)
-            string world = "", shots = "", cardShot = "", ragdollShots = "";
+            string world = "", shots = "", cardShot = "", ragdollShots = "", battleShots = "", scenarioAsked = "", lookShots = "";
             foreach (string argument in OS.GetCmdlineUserArgs())
             {
+                if (argument.StartsWith("--look-shots=")) lookShots = argument.Substring("--look-shots=".Length);
+                if (argument.StartsWith("--look="))
+                {
+                    _lookOverride = argument.Substring("--look=".Length);
+                    ApplySettings();
+                }
                 if (argument.StartsWith("--world=")) world = argument.Substring("--world=".Length);
                 if (argument.StartsWith("--town-shots=")) shots = argument.Substring("--town-shots=".Length);
                 if (argument.StartsWith("--card-shot=")) cardShot = argument.Substring("--card-shot=".Length);
                 if (argument.StartsWith("--ragdoll-shots=")) ragdollShots = argument.Substring("--ragdoll-shots=".Length);
+                if (argument.StartsWith("--battle-shots=")) battleShots = argument.Substring("--battle-shots=".Length);
+                if (argument.StartsWith("--scenario=")) scenarioAsked = argument.Substring("--scenario=".Length);
+                if (argument.StartsWith("--ai=") && System.Enum.TryParse(argument.Substring("--ai=".Length), true, out AiLevel level)) _aiLevel = level;
+            }
+            if (battleShots.Length > 0 || (lookShots.Length > 0 && world.Length == 0))
+            {
+                // A scenario by name, or any scenario file by its path.
+                int index = System.Array.IndexOf(ScenarioFiles, scenarioAsked);
+                if (index < 0 && scenarioAsked.Contains('/')) _scenarioPath = scenarioAsked;
+                _mainMenu.Close();
+                LoadScenario(index < 0 ? 1 : index);
+                if (lookShots.Length > 0) LookShots(lookShots, true);
+                else BattleShots(battleShots);
+                return;
             }
             if (world.Length > 0 && MapGenerator.TryParseDescriptor(world, out MapGenOptions asked))
             {
@@ -246,12 +299,14 @@ namespace Warhost.View
                 _mainMenu.Close();
                 _music.PlayMatchMusic();
                 StartGenerated(asked.Players, asked.Seed);
-                if (shots.Length > 0) TownShots(shots);
+                if (lookShots.Length > 0) LookShots(lookShots, false);
+                else if (shots.Length > 0) TownShots(shots);
                 else if (cardShot.Length > 0) CardShot(cardShot);
                 else if (ragdollShots.Length > 0) RagdollShots(ragdollShots);
                 return;
             }
             ShowMainMenu();
+            OnlineFromArguments();
 
             // It arrives from the studio card, which ends on black: come up out of black to meet it.
             CanvasLayer curtainLayer = new CanvasLayer { Name = "Curtain", Layer = 50 };
@@ -275,7 +330,19 @@ namespace Warhost.View
             _ragdolls.ShowDeathMarks = _settings.ShowDeathMarks;
             _blood.Enabled = _settings.Blood;
             _gore.Enabled = _settings.Blood;
+            bool heavy = _settings.Blood && _settings.HeavyGore;
+            _blood.Heavy = heavy;
+            _gore.Heavy = heavy;
+            _ragdolls.Heavy = heavy;
+            _battleAudio.Gore = _settings.Blood;        // no blood to see, none to hear
             _gore.ShowSettled = _settings.ShowDeathMarks;
+            // A look chosen in Settings puts an end to one that was only being tried out.
+            if (_settings.Look != _lookInSettings)
+            {
+                if (_lookInSettings.Length > 0) _lookOverride = "";
+                _lookInSettings = _settings.Look;
+            }
+            _looks.Apply(Looks.ByName(_lookOverride.Length > 0 ? _lookOverride : _settings.Look));
             _terrain.Sun.ShadowEnabled = _settings.Shadows;
             GetViewport().Msaa3D = _settings.AntiAliasing ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled;
         }
@@ -384,9 +451,10 @@ namespace Warhost.View
             _rig.Distance = 13f;
             await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
 
-            // Twice over, so the second lot use bodies the first lot have finished with.
+            // Three times over, so each lot uses bodies the lot before has finished with:
+            // whole, then cut, then whole again out of bodies that were in pieces.
             int models = _soldiers.UnitMeshes.Length;
-            for (int round = 0; round < 2; round++)
+            for (int round = 0; round < 3; round++)
             {
                 // Time all but stopped, so the first picture shows them as they stood.
                 Engine.TimeScale = 0.001;
@@ -394,7 +462,13 @@ namespace Warhost.View
                 for (int m = 0; m < models; m++)
                 {
                     Vector3 feet = at + new Vector3((m - (models - 1) * 0.5f) * 1.9f, 0f, round * 2.5f);
-                    _ragdolls.TrySpawn(m, m % 3, feet, new Vector3(0.3f, 0f, -1f), new Vector3(0.35f, 0f, 1f), _rig.Focus, _rig.Distance, 0.5f * (m % 2), 0f, m);
+                    // The second lot are each cut a different way (neck, an arm, a leg, the
+                    // waist, head and arm, the other leg), to look at the cut faces and the
+                    // stumps' blood; the third shows that a used body goes back together.
+                    int[] cuts = { 1 << RagdollRig.Neck, 1 << RagdollRig.ShoulderA, 1 << RagdollRig.HipA, 1 << RagdollRig.Spine,
+                        (1 << RagdollRig.Neck) | (1 << RagdollRig.ShoulderB), 1 << RagdollRig.HipB };
+                    _ragdolls.TrySpawn(m, m % 3, feet, new Vector3(0.3f, 0f, -1f), new Vector3(0.35f, 0f, 1f), _rig.Focus, _rig.Distance, 0.5f * (m % 2), 0f, m,
+                        greenBlood: m % 3 == 1, forceCuts: round == 1 ? cuts[m % cuts.Length] : 0);
                 }
                 float[] waits = { 0.3f, 0.35f, 0.35f, 0.6f, 4.5f };
                 for (int shot = 0; shot < waits.Length; shot++)
@@ -407,6 +481,235 @@ namespace Warhost.View
                     Engine.TimeScale = 1.0;
                     if (shot == 0) _rig.Distance = 30f;
                 }
+                // And once from close to, at rest, where the cut faces and the blood can be seen.
+                _rig.Distance = 15f;
+                _rig.Focus = at + new Vector3(2.5f, 0f, -6f);     // they were knocked this way
+                await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+                await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng(folder.TrimEnd('/') + "/ragdolls_" + round + "_close.png");
+                _rig.Focus = at;
+            }
+            GetTree().Quit();
+        }
+
+        // Set by --battle-shots with a scenario file that is not one of the game's own.
+        private string? _scenarioPath;
+
+        /// <summary>
+        /// For looking at soldiers in a real fight (animation, hit flashes, the fallen):
+        /// started with `-- --no-splash --battle-shots=FOLDER --scenario=NAME`, where NAME is
+        /// one of the scenario files or the path of any scenario file, the game lets the
+        /// battle run, keeps the camera on wherever blows are landing, and from the first
+        /// blow saves a close pair of consecutive frames and a wider one every second and a
+        /// half, twelve times, moving to another fight after each, then quits.
+        /// </summary>
+        private async void BattleShots(string folder)
+        {
+            _hud.Visible = false;
+            _paused = false;
+            _speed = 4;                 // hurry the march; back to 1 once they meet
+            Vector3 fight = Vector3.Zero;
+            bool met = false;
+            int taken = 0;
+            double sinceShot = 0;
+            bool lookElsewhere = false;
+            while (taken < 12)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (_sim.HitCount > 0)
+                {
+                    // Stay with the fight being watched: the middle of the blows near it. (The
+                    // middle of all blows is the empty ground between two fights.)
+                    Vector3 sum = Vector3.Zero;
+                    int near = 0;
+                    for (int h = 0; h < _sim.HitCount; h++)
+                    {
+                        Vector3 at = FixView.ToGround(_sim.HitX[h], _sim.HitY[h]);
+                        if (met && at.DistanceTo(fight) > 10f) continue;
+                        sum += at;
+                        near++;
+                    }
+                    if (near > 0) fight = met ? fight.Lerp(sum / near, 0.05f) : sum / near;
+                    else if (lookElsewhere) fight = FixView.ToGround(_sim.HitX[0], _sim.HitY[0]);
+                    if (lookElsewhere)
+                    {
+                        // After each set of pictures, move to another fight so every unit gets seen.
+                        int pick = (taken * 7919) % _sim.HitCount;
+                        fight = FixView.ToGround(_sim.HitX[pick], _sim.HitY[pick]);
+                        lookElsewhere = false;
+                    }
+                    met = true;
+                    _speed = 1;
+                }
+                else if (!met)
+                {
+                    // Nobody has met yet: look at the middle of everyone.
+                    Vector3 sum = Vector3.Zero;
+                    int n = 0;
+                    for (int i = 0; i < _sim.HighWater; i++)
+                    {
+                        if (!_sim.Alive[i]) continue;
+                        sum += FixView.ToGround(_sim.PosX[i], _sim.PosY[i]);
+                        n++;
+                    }
+                    if (n > 0) fight = sum / n;
+                    if (_sim.CurrentTick > 20 * 120) met = true;     // two minutes and no blow: take them anyway
+                }
+                _rig.Focus = fight;
+                if (!met) { _rig.Distance = 60f; continue; }
+
+                sinceShot += GetProcessDeltaTime();
+                if (sinceShot < 1.5) { _rig.Distance = 14f; continue; }
+                sinceShot = 0;
+                string stem = folder.TrimEnd('/') + "/battle_" + taken.ToString("00");
+                for (int burst = 0; burst < 2; burst++)
+                {
+                    await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                    GetViewport().GetTexture().GetImage().SavePng(stem + "_close" + burst + ".png");
+                }
+                _rig.Distance = 42f;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng(stem + "_wide.png");
+                GD.Print("Saved ", stem);
+                taken++;
+                lookElsewhere = true;
+            }
+            GetTree().Quit();
+        }
+
+        /// <summary>
+        /// For comparing the looks (view/Looks.cs) on the very same scene. Started with
+        /// `-- --no-splash --look-shots=FOLDER --scenario=NAME`, the game lets that battle
+        /// run until it is well joined, stops it, and photographs the same fight close, at
+        /// battle distance and from high up under every look in turn. Started with
+        /// `-- --world=generated:3:5:forest --look-shots=FOLDER` it photographs the first
+        /// town and the country round it instead. Each picture is saved by itself, and
+        /// each view also as one sheet with every look on it and its name. The time the
+        /// graphics card took over each look's close view is printed. Then it quits.
+        /// </summary>
+        private async void LookShots(string folder, bool battle)
+        {
+            folder = folder.TrimEnd('/');
+            _hud.Visible = false;
+            _takingPictures = true;
+            // In a window of a set size, so the pictures are the same whatever screen this
+            // is run on (`--shot-size=WIDTHxHEIGHT`, 1920x1080 if not given), and only the
+            // looks named (`--looks=summer,golden`), or all of them.
+            Vector2I shotSize = new Vector2I(1920, 1080);
+            string only = "";
+            double drift = 0.0;     // `--drift=SECONDS`: also take the middle view again that much later
+            foreach (string argument in OS.GetCmdlineUserArgs())
+            {
+                if (argument.StartsWith("--looks=")) only = "," + argument.Substring("--looks=".Length) + ",";
+                if (argument.StartsWith("--drift=")) double.TryParse(argument.Substring("--drift=".Length), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out drift);
+                if (!argument.StartsWith("--shot-size=")) continue;
+                string[] parts = argument.Substring("--shot-size=".Length).Split('x');
+                if (parts.Length == 2 && int.TryParse(parts[0], out int sw) && int.TryParse(parts[1], out int sh)) shotSize = new Vector2I(sw, sh);
+            }
+            // (`--shot-size=full` fills the screen instead, which is how to time a look at
+            // the screen's own size: a window cannot be made as large as the screen.)
+            bool fullScreen = System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--shot-size=full") >= 0;
+            DisplayServer.WindowSetMode(fullScreen ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+            if (!fullScreen) DisplayServer.WindowSetSize(shotSize);
+            Look[] looks = System.Array.FindAll(Looks.All, l => only.Length == 0 || only.Contains("," + l.Name + ","));
+            if (looks.Length == 0) looks = Looks.All;
+            Vector3 focus = Vector3.Zero;
+            if (battle)
+            {
+                _paused = false;
+                _speed = 4;
+                int firstBlow = -1;
+                while (firstBlow < 0 || _sim.CurrentTick < firstBlow + 20 * 14)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    Vector3 sum = Vector3.Zero;
+                    for (int h = 0; h < _sim.HitCount; h++) sum += FixView.ToGround(_sim.HitX[h], _sim.HitY[h]);
+                    if (_sim.HitCount > 0)
+                    {
+                        if (firstBlow < 0) { firstBlow = _sim.CurrentTick; _speed = 1; }
+                        focus = focus == Vector3.Zero ? sum / _sim.HitCount : focus.Lerp(sum / _sim.HitCount, 0.05f);
+                    }
+                    if (firstBlow < 0 && _sim.CurrentTick > 20 * 240) break;
+                    _rig.Focus = focus;
+                    _rig.Distance = 40f;
+                }
+                _paused = true;
+            }
+            else
+            {
+                _paused = true;
+                TeamState info = _sim.TeamInfo(0);
+                focus = FixView.ToGround(info.TownX, info.TownY);
+            }
+
+            float[] distances = battle ? new[] { 13f, 38f, 110f } : new[] { 34f, 105f, 380f };
+            string[] views = battle ? new[] { "close", "battle", "high" } : new[] { "street", "town", "country" };
+            Image[][] taken = new Image[views.Length][];
+            for (int v = 0; v < views.Length; v++) taken[v] = new Image[looks.Length];
+            Rid viewport = GetViewport().GetViewportRid();
+            RenderingServer.ViewportSetMeasureRenderTime(viewport, true);
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            Engine.MaxFps = 0;
+
+            for (int n = 0; n < looks.Length; n++)
+            {
+                Look look = looks[n];
+                _lookOverride = look.Name;
+                ApplySettings();
+                _hud.Visible = false;
+                for (int v = 0; v < views.Length; v++)
+                {
+                    _rig.Focus = focus;
+                    _rig.Distance = distances[v];
+                    // Long enough for the noise pictures to be made, the shaders built and
+                    // the mist and the shade in the creases to settle.
+                    await ToSignal(GetTree().CreateTimer(v == 0 ? 1.6 : 0.7), SceneTreeTimer.SignalName.Timeout);
+                    if (v == 0)
+                    {
+                        double gpu = 0, cpu = 0;
+                        const int Frames = 40;
+                        for (int f = 0; f < Frames; f++)
+                        {
+                            await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                            gpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewport);
+                            cpu += RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewport);
+                        }
+                        GD.Print("Look ", look.Name.PadRight(10), "  graphics card ", (gpu / Frames).ToString("0.00"), " ms a frame, render thread ",
+                            (cpu / Frames).ToString("0.00"), " ms  (", DisplayServer.WindowGetSize(), ", ", _sim.AliveCount(0) + _sim.AliveCount(1), " soldiers, close view)");
+                    }
+                    await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                    Image picture = GetViewport().GetTexture().GetImage();
+                    picture.SavePng(folder + "/" + views[v] + "_" + n + "_" + look.Name + ".png");
+                    taken[v][n] = picture;
+                    if (drift > 0.0 && v == 1)
+                    {
+                        // The same view again a while later. Nothing in it has moved but what
+                        // drifts (cloud shadows, wind on the grass), so laying the two over
+                        // each other shows how far that went in the time.
+                        await ToSignal(GetTree().CreateTimer(drift), SceneTreeTimer.SignalName.Timeout);
+                        await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                        GetViewport().GetTexture().GetImage().SavePng(folder + "/" + views[v] + "_" + n + "_" + look.Name + "_later.png");
+                    }
+                }
+            }
+
+            // One sheet per view: every look side by side, three to a row, in the order of
+            // view/Looks.cs, each no more than 1280 across.
+            for (int v = 0; v < views.Length; v++)
+            {
+                int columns = 3, rows = (looks.Length + columns - 1) / columns;
+                int w = Mathf.Min(taken[v][0].GetWidth(), 1280), h = taken[v][0].GetHeight() * w / taken[v][0].GetWidth();
+                Image sheet = Image.CreateEmpty(columns * w, rows * h, false, Image.Format.Rgb8);
+                for (int n = 0; n < looks.Length; n++)
+                {
+                    Image small = (Image)taken[v][n].Duplicate();
+                    small.Convert(Image.Format.Rgb8);
+                    small.Resize(w, h, Image.Interpolation.Lanczos);
+                    sheet.BlitRect(small, new Rect2I(0, 0, w, h), new Vector2I((n % columns) * w, (n / columns) * h));
+                }
+                sheet.SavePng(folder + "/sheet_" + views[v] + ".png");
+                GD.Print("Saved ", folder, "/sheet_", views[v], ".png  (", string.Join(", ", System.Array.ConvertAll(looks, l => l.Title)), ")");
             }
             GetTree().Quit();
         }
@@ -414,25 +717,76 @@ namespace Warhost.View
         /// <summary>
         /// For checking how towns look without playing to them: started with
         /// `-- --world=generated:3:5:forest --town-shots=FOLDER`, the game looks at each
-        /// side's town in turn, saves a picture of each into the folder, and quits.
+        /// side's town in turn and saves a picture of each into the folder; then it has
+        /// every side build a farm, waits for them to go up, takes each town again with
+        /// its farm (and one close picture of your own), and quits.
         /// </summary>
         private async void TownShots(string folder)
         {
             _hud.Visible = false;
             _paused = true;
-            for (int team = 0; team < _sim.TeamCount; team++)
+            for (int round = 0; round < 2; round++)
             {
-                TeamState info = _sim.TeamInfo(team);
-                if (!info.HasTown) continue;
-                _rig.Focus = FixView.ToGround(info.TownX, info.TownY);
-                _rig.Distance = 105f;
+                for (int team = 0; team < _sim.TeamCount; team++)
+                {
+                    TeamState info = _sim.TeamInfo(team);
+                    if (!info.HasTown) continue;
+                    _rig.Focus = FixView.ToGround(info.TownX, info.TownY);
+                    _rig.Distance = 105f;
+                    await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
+                    await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                    string file = folder.TrimEnd('/') + "/town_" + team + "_" + _config.Units[info.UnitType].Name + (round == 1 ? "_farm" : "") + ".png";
+                    GetViewport().GetTexture().GetImage().SavePng(file);
+                    GD.Print("Saved ", file);
+                }
+                if (round == 1) break;
+
+                // A farm for every side, ordered the way a player orders one.
+                int mine = _activeTeam;
+                for (int team = 0; team < _sim.TeamCount; team++)
+                {
+                    if (!_sim.TeamInfo(team).HasTown) continue;
+                    _activeTeam = team;
+                    Send(Command.Build(0, 0, 0, BuildingKind.Farm));
+                }
+                _activeTeam = mine;
+                int until = _sim.CurrentTick + _config.FarmBuildTicks + 10;
+                _paused = false;
+                _speed = 8;
+                while (_sim.CurrentTick < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                _paused = true;
+                _speed = 1;
+            }
+
+            // Your own farm from close by, with the labels on, to see what it is made of.
+            _hud.Visible = true;
+            if (MiddleOfFirst(_activeTeam, BuildingKind.Farm, out Vector3 farm))
+            {
+                _rig.Focus = farm;
+                _rig.Distance = 34f;
                 await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
                 await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
-                string file = folder.TrimEnd('/') + "/town_" + team + "_" + _config.Units[info.UnitType].Name + ".png";
+                string file = folder.TrimEnd('/') + "/farm_close.png";
                 GetViewport().GetTexture().GetImage().SavePng(file);
                 GD.Print("Saved ", file);
             }
             GetTree().Quit();
+        }
+
+        /// <summary>Where on the ground a side's first building of a kind stands. False if it has none.</summary>
+        private bool MiddleOfFirst(int team, BuildingKind kind, out Vector3 middle)
+        {
+            float cell = _sim.Map.CellSizeUnits;
+            var buildings = _sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (b.Team != team || b.Kind != kind || !b.Alive) continue;
+                middle = new Vector3((b.CellX + b.CellW / 2f) * cell, 0f, (b.CellY + b.CellH / 2f) * cell);
+                return true;
+            }
+            middle = Vector3.Zero;
+            return false;
         }
 
         /// <summary>
@@ -471,8 +825,9 @@ namespace Warhost.View
             ulong seed = chosenSeed ?? (((ulong)GD.Randi() << 16) ^ GD.Randi());
             LoadScenario(_scenarioIndex, null,
                 new MapGenOptions { Players = _generatePlayers, Seed = seed, Style = _generateStyle, Factions = _generateFactions });
-            Notice((_generateStyle == MapStyle.Forest ? "Deep forest" : "Open country") + ", " + _generatePlayers + " players.  Seed " + seed);
-            if (_showDebug) GD.Print("New " + (_generateStyle == MapStyle.Forest ? "deep forest" : "map") + " for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
+            string land = _generateStyle == MapStyle.Forest ? "Deep forest" : _generateStyle == MapStyle.Grove ? "The grove" : "Open country";
+            Notice(land + ", " + _generatePlayers + " players.  Seed " + seed);
+            if (_showDebug) GD.Print("New " + (_generateStyle == MapStyle.Open ? "map" : land.ToLowerInvariant()) + " for " + _generatePlayers + " players, " + _sim.Map.Width * _sim.Map.CellSizeUnits + " m across (seed " + seed
                 + "). G makes another. The kind of map and the number of players are set in Settings.");
         }
 
@@ -484,6 +839,12 @@ namespace Warhost.View
 
         private void LoadScenario(int index, Replay? replay = null, MapGenOptions? generated = null)
         {
+            // Only StartOnlineMatch loads an online match. Loading anything else leaves one.
+            bool online = _netStarting;
+            _netStarting = false;
+            if (!online) LeaveOnlineMatch();
+            _netMatch = online;
+
             _scenarioIndex = index;
             _generated = generated;
             string scenarioJson;
@@ -496,7 +857,7 @@ namespace Warhost.View
             }
             else
             {
-                scenarioJson = ReadText("res://data/scenarios/" + ScenarioFiles[index] + ".json");
+                scenarioJson = ReadText(_scenarioPath ?? "res://data/scenarios/" + ScenarioFiles[index] + ".json");
                 scenario = JsonLoader.LoadScenario(scenarioJson);
             }
             // Normally the same fingerprint the headless runner computes. If the formation
@@ -509,7 +870,11 @@ namespace Warhost.View
             _sim = new Simulation(_config, scenario);
             // The computer plays every side marked for it except the person's. A replay
             // needs none: the computer's orders are already in the recording.
-            _ai = replay == null && scenario.Towns.Length > 0 ? new AiDirector(scenario, _backdrop ? -1 : HumanTeam) : null;
+            // The battle behind the main menu is always two middling players: it is there to be watched.
+            // Online, the computer plays every side no person has, on every player's machine alike.
+            _ai = replay != null || scenario.Towns.Length == 0 ? null
+                : _netMatch ? AiDirector.ForSides(scenario, _net!.HumanSides, _aiLevel)
+                : new AiDirector(scenario, _backdrop ? -1 : HumanTeam, _backdrop ? AiLevel.Medium : _aiLevel);
             _recorder = new ReplayRecorder();
             _playing = replay;
             _checker = null;
@@ -528,6 +893,7 @@ namespace Warhost.View
             for (int r = 0; r < starting.Length; r++)
             {
                 int t = starting[r].Team;
+                if (t >= _sim.TeamCount) continue;      // the goblins of a camp: on the map, but not one of the sides
                 string faction = _config.Units[starting[r].UnitType].Faction;
                 if (!named[t]) { _teamLabel[t] = faction; named[t] = true; }
                 else if (_teamLabel[t] != faction) _teamLabel[t] = TeamColors.Name[t];
@@ -549,14 +915,15 @@ namespace Warhost.View
             _selected = new bool[_config.RegimentCapacity];
             _pickedIn = new int[_config.RegimentCapacity];
             _picked = new bool[_sim.Capacity];
+            _pickedBuildings.Clear();
             _groupOf = new byte[_sim.Capacity];
             _pickedCount = 0;
-            _activeTeam = 0;
+            _activeTeam = HumanTeam;
             _accumulator = 0;
             _tickSamples = 0;
             System.Array.Clear(_sequence, 0, _sequence.Length);
             // Scripted scenarios start paused so the setup can be seen first.
-            _paused = scenario.Orders.Length > 0 && replay == null;
+            _paused = scenario.Orders.Length > 0 && replay == null && !_netMatch;
 
             _terrain.SetMap(_sim);
             _scenery.Build(_sim.Map);
@@ -608,12 +975,16 @@ namespace Warhost.View
         public override void _Process(double delta)
         {
             double tickSeconds = 1.0 / _config.TickRate;
-            bool running = !_paused && !_menu.IsOpen;       // the sim waits while the menu is open
+            UpdateOnline(delta);
+            // Offline the sim waits while the menu is open. Online it cannot wait for
+            // anything: it runs whenever the server has sent the next turn.
+            bool running = _netMatch ? OnlineReady(delta, tickSeconds) : !_paused && !_menu.IsOpen;
             if (running)
             {
-                _accumulator += delta * _speed;
+                _accumulator += delta * (_netMatch ? _netPace : _speed);
                 int ticks = 0;
-                while (_accumulator >= tickSeconds && ticks < MaxTicksPerFrame)
+                int most = _netMatch ? _netMost : MaxTicksPerFrame;
+                while (_accumulator >= tickSeconds && ticks < most && (!_netMatch || OnlineFrameHasTime()))
                 {
                     _ai?.BeforeTick(_sim);
                     _watch.Restart();
@@ -622,15 +993,21 @@ namespace Warhost.View
                     _tickMs[_tickSamples % _tickMs.Length] = _watch.Elapsed.TotalMilliseconds;
                     _tickSamples++;
                     ForgetTheDead();
-                    if (!_backdrop) _music.ReportBlows(BlowsInvolving(HumanTeam));
                     _soldiers.CollectBlood(_sim);
                     _soldiers.CollectDeaths(_sim, _rig.Focus, _rig.Distance);
-                    _blood.Collect(_sim, _rig.Distance);
-                    _gore.CollectDeaths(_sim, _rig.Distance);
-                    _arrows.Collect(_sim);
-                    AddCombatCameraShake();
-                    _battleAudio.CollectCombat(_sim, _rig.Focus, _rig.Distance, _backdrop);
+                    // Running flat out to catch an online match up, the fallen are kept but
+                    // minutes of blood, arrows and noise are not all let off at once.
+                    if (!_netCatchingUp)
+                    {
+                        if (!_backdrop) _music.ReportBlows(BlowsInvolving(HumanTeam));
+                        _blood.Collect(_sim, _rig.Distance);
+                        _gore.CollectDeaths(_sim, _rig.Distance, _soldiers);
+                        _arrows.Collect(_sim);
+                        AddCombatCameraShake();
+                        _battleAudio.CollectCombat(_sim, _rig.Focus, _rig.Distance, _backdrop);
+                    }
                     _recorder.AfterTick(_sim);
+                    if (_netMatch) OnlineAfterTick();
                     if (_checker != null && _playing != null)
                     {
                         _checker.AfterTick(_sim);
@@ -657,12 +1034,21 @@ namespace Warhost.View
             float alpha = _paused ? 1f : (float)(_accumulator / tickSeconds);
             double animDelta = running ? delta * _speed : 0.0;
             _soldiers.Render(_sim, Mathf.Clamp(alpha, 0f, 1f), animDelta, _picked);
+            _arrows.SetPace(running ? _speed : 0f);     // magic hangs in the air while the game is stopped
             if (animDelta > 0.0)
             {
                 _gore.Step((float)animDelta, _blood);
                 _arrows.Step(_sim, (float)animDelta);
+                _battleAudio.Advance((float)animDelta);     // arrows are heard landing as they are seen to
             }
 
+            // A picked building that has fallen, or is no longer yours to command, is let go.
+            for (int n = _pickedBuildings.Count - 1; n >= 0; n--)
+            {
+                int id = _pickedBuildings[n];
+                if (id >= _sim.Buildings.Length || !_sim.Buildings[id].Alive || _sim.Buildings[id].Team != _activeTeam) _pickedBuildings.RemoveAt(n);
+            }
+            _regimentLayer.PickedBuildings = _pickedBuildings;
             _regimentLayer.DragActive = _dragging;
             if (_dragging) _regimentLayer.DragRect = DragRectScreen();
             _regimentLayer.QueueRedraw();
@@ -692,6 +1078,7 @@ namespace Warhost.View
             var text = new System.Text.StringBuilder(400);
             if (_generated != null) text.Append("Generated map  ").Append(_sim.ScenarioName).Append("  seed ").Append(_generated.Seed);
             else text.Append("F").Append(_scenarioIndex + 1).Append("  ").Append(_sim.ScenarioName);
+            if (_ai != null && _ai.Count > 0) text.Append("   computer: ").Append(_ai.Level.ToString().ToLowerInvariant());
             if (_paused) text.Append("   [PAUSED - Space to run]");
             if (_speed != 1) text.Append("   speed x").Append(_speed);
             text.Append('\n');
@@ -714,12 +1101,15 @@ namespace Warhost.View
                 else text.Append(_checker.Matched).Append(" of ").Append(_playing.CheckTicks.Length).Append(" checks match the recording")
                     .Append(_checker.Complete ? ": identical" : "");
             }
-            text.Append("\n\nTest keys:  F1-F8, F12 scenario   R restart   G new map   Tab switch side   F formation style   F9 save replay   F10 play replay   F11 fullscreen   PrtSc screenshot   ` this read-out");
+            AppendOnlineReadOut(text);
+            text.Append("\n\nTest keys (only while this read-out shows):  F1-F8, F12 scenario   R restart   G new map   K archer demo   Tab switch side   F formation style   F10 play replay   L next look")
+                .Append("\nAlways:  F9 save replay   F11 fullscreen   PrtSc screenshot   ` this read-out");
             if (_overlay.Visible) _overlay.Text = text.ToString();
 
             // For the player: one or two short lines, only when there is something to say.
             string status = _paused ? "Paused" : _speed != 1 ? "Speed x" + _speed : "";
             if (_playing != null) status += (status.Length > 0 ? "   " : "") + "Replay";
+            if (_netMatch) status = OnlineStatus();
             if (_noticeSeconds > 0) status += (status.Length > 0 ? "\n" : "") + _notice;
             if (_status.Text != status) _status.Text = status;
         }
@@ -809,6 +1199,7 @@ namespace Warhost.View
 
         private void ClearPicked()
         {
+            _pickedBuildings.Clear();
             System.Array.Clear(_picked, 0, _picked.Length);
         }
 
@@ -885,6 +1276,7 @@ namespace Warhost.View
 
         private void MoveCameraWithKeys(float delta)
         {
+            if (_takingPictures) return;
             float right = 0f, forward = 0f;
             // WASD or the arrow keys. (Attack-move is Ctrl + right-click, so A is free for this.)
             if (Input.IsKeyPressed(Key.Left) || Input.IsKeyPressed(Key.A)) right -= 1f;
@@ -903,6 +1295,8 @@ namespace Warhost.View
 
         public override void _UnhandledInput(InputEvent @event)
         {
+            // While pictures are being taken for comparison nothing may move the camera.
+            if (_takingPictures) return;
             // These work whether or not the menu is open.
             if (@event is InputEventKey hotkey && hotkey.Pressed && !hotkey.Echo)
             {
@@ -936,7 +1330,7 @@ namespace Warhost.View
                     GetViewport().SetInputAsHandled();
                     return;
                 }
-                if (hotkey.Keycode == Key.K)
+                if (hotkey.Keycode == Key.K && _showDebug && !_netMatch)
                 {
                     if (_mainMenu.IsOpen) LeaveMainMenu();
                     if (_menu.IsOpen) _menu.Close();
@@ -971,8 +1365,11 @@ namespace Warhost.View
                         }
                         break;
                     case MouseButton.Right:
+                        if (!button.Pressed) break;
+                        // With a building picked and no soldiers, it is that building's rally point.
+                        if (_pickedCount == 0 && _pickedBuildings.Count > 0) OrderRallyPoint(button.Position);
                         // Ctrl: attack-move. Shift: do it after what they are already doing.
-                        if (button.Pressed) OrderMove(button.Position, button.CtrlPressed, button.ShiftPressed);
+                        else OrderMove(button.Position, button.CtrlPressed, button.ShiftPressed);
                         break;
                     case MouseButton.Middle:
                         _panning = button.Pressed;
@@ -998,6 +1395,21 @@ namespace Warhost.View
             }
             else if (@event is InputEventKey key && key.Pressed && !key.Echo)
             {
+                // A playtester lost a match to a stray G. Keys that throw the match away or
+                // hand you another side are for testing, and work only with the developer
+                // read-out showing; a player starts again from the menu (Esc).
+                if (_netMatch && IsOfflineOnlyKey(key.Keycode))
+                {
+                    Notice(key.Keycode == Key.Space || key.Keycode == Key.Bracketleft || key.Keycode == Key.Bracketright
+                        ? "An online match cannot be paused or sped up."
+                        : "That key is off in an online match.");
+                    return;
+                }
+                if (!_showDebug && IsTestKey(key.Keycode))
+                {
+                    Notice("That is a test key. Test keys are off: the key left of 1 turns them on.");
+                    return;
+                }
                 switch (key.Keycode)
                 {
                     case Key.Key1: case Key.Key2: case Key.Key3: case Key.Key4: case Key.Key5:
@@ -1010,6 +1422,17 @@ namespace Warhost.View
                         break;
                     }
                     case Key.H: OrderHold(); break;
+                    case Key.L:
+                    {
+                        // The next look, for comparing them on the same battle. Not saved:
+                        // the one to keep is chosen in Settings.
+                        if (!_showDebug) break;
+                        Look next = Looks.All[(Looks.IndexOf(_looks.Current.Name) + 1) % Looks.All.Length];
+                        _lookOverride = next.Name;
+                        ApplySettings();
+                        Notice("Look: " + next.Title + ".  " + next.Blurb);
+                        break;
+                    }
                     case Key.Tab:
                         _activeTeam = (_activeTeam + 1) % _sim.TeamCount;
                         ClearPicked();
@@ -1036,12 +1459,30 @@ namespace Warhost.View
                             ? "FLUID (soldiers flow inside an outline)" : "SLOTS (every soldier has an exact place)") + ". Press F to switch back.");
                         break;
                     case Key.B: OrderBuildBarracks(); break;
+                    case Key.N: OrderBuildArcheryRange(); break;
+                    case Key.M: OrderBuildStables(); break;
+                    case Key.C: OrderBuildFarm(); break;
                     case Key.T: OrderTrain(); break;
                     case Key.Y: OrderTrainArchers(); break;
+                    case Key.U: OrderTrainRiders(); break;
                     case Key.V: OrderToggleAutoTrain(); break;
                     case Key.F9: SaveReplay(); break;
                     case Key.F10: PlayLastReplay(); break;
                 }
+            }
+        }
+
+        /// <summary>Keys that restart, replace the match or change sides: live only while the developer read-out shows.</summary>
+        private static bool IsTestKey(Key key)
+        {
+            switch (key)
+            {
+                case Key.R: case Key.G: case Key.F: case Key.K: case Key.Tab:
+                case Key.F1: case Key.F2: case Key.F3: case Key.F4: case Key.F5: case Key.F6: case Key.F7: case Key.F8:
+                case Key.F10: case Key.F12:
+                    return true;
+                default:
+                    return false;
             }
         }
 
@@ -1096,7 +1537,23 @@ namespace Warhost.View
                     found = i;
                 }
             }
-            if (found < 0) return;
+            if (found < 0)
+            {
+                // No soldier there: a building, perhaps. Twice picks every one of that kind.
+                int building = BuildingAt(screen);
+                if (building < 0) return;
+                if (!_pickedBuildings.Contains(building)) _pickedBuildings.Add(building);
+                if (twice)
+                {
+                    var all = _sim.Buildings;
+                    for (int id = 0; id < all.Length; id++)
+                    {
+                        if (all[id].Alive && all[id].Team == _activeTeam && all[id].Kind == all[building].Kind && !_pickedBuildings.Contains(id)) _pickedBuildings.Add(id);
+                    }
+                }
+                return;
+            }
+            _pickedBuildings.Clear();           // soldiers and buildings are not picked together
             _picked[found] = true;
             if (twice)
             {
@@ -1134,9 +1591,11 @@ namespace Warhost.View
             // the row stands still while the numbers change.
             _goldLabel = ResourceBar(resources, "ResourceBar_Icon_Coin.png", StoneTheme.TextGold, "Gold, and what comes in each second", 46);
             _incomeLabel = ResourceNote(_goldLabel, StoneTheme.TextLight, 42);
+            _foodLabel = ResourceBar(resources, "Icon_PictoIcon_Eat.png", StoneTheme.TextLight,
+                "Food: what your army eats, of what your headquarters and farms can feed. A rider eats for two. Build farms to keep a bigger army.", 74);
             _minesLabel = ResourceBar(resources, "Icon_ItemIcon_Pickax.png", StoneTheme.TextLight, "Mines held, of all the mines on the map", 48);
             _armyLabel = ResourceBar(resources, "Icon_ItemIcon_Sword_A.png", StoneTheme.TextLight, "Soldiers alive", 40);
-            _barracksLabel = ResourceBar(resources, "Icon_PictoIcon_Tent.png", StoneTheme.TextLight, "Barracks (and those still being built), and soldiers waiting to be trained", 36);
+            _barracksLabel = ResourceBar(resources, "Icon_PictoIcon_Tent.png", StoneTheme.TextLight, "Barracks and archery ranges (and those still being built), and soldiers waiting to be trained", 36);
             _queueLabel = ResourceNote(_barracksLabel, StoneTheme.TextMuted, 66);
 
             // ---- bottom right: what the town can do ----
@@ -1157,23 +1616,52 @@ namespace Warhost.View
             heading.AddThemeColorOverride("font_color", StoneTheme.TextGold);
             column.AddChild(heading);
 
-            HBoxContainer row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 4);
-            column.AddChild(row);
-            _buildButton = TownButton(row, OrderBuildBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
-            _trainButton = TownButton(row, OrderTrain, StoneTheme.ButtonTint.Green, confirm: true);
-            _trainArchersButton = TownButton(row, OrderTrainArchers, StoneTheme.ButtonTint.Blue, confirm: true);
-            _autoButton = TownButton(row, OrderToggleAutoTrain, StoneTheme.ButtonTint.Stone, confirm: false);
+            // A command card, as strategy games have them: small square buttons with a
+            // picture, the key on one corner and the price underneath (see ActionButton).
+            // The owner asked for it after buttons that spelled everything out in words
+            // grew to fill the lower third of the screen. Each column is one kind of
+            // soldier: the top square trains it, the square under that builds the place
+            // that trains it. What a square does is said in the line at the bottom while
+            // the pointer is on it.
+            //
+            // Every square is the same stone (the owner: "why are soldiers blue and others
+            // brown?"). The one colour is green, which means "this is on" and nothing else:
+            // a playtester was thrown by a train button that was always green.
+            GridContainer actions = new GridContainer { Columns = 5 };
+            actions.AddThemeConstantOverride("h_separation", 5);
+            actions.AddThemeConstantOverride("v_separation", 3);
+            column.AddChild(actions);
 
-            HBoxContainer second = new HBoxContainer();
-            second.AddThemeConstantOverride("separation", 4);
-            column.AddChild(second);
-            _rallyButton = TownButton(second, OrderRallyToSelected, StoneTheme.ButtonTint.Stone, confirm: false);
-            _rallyButton.Text = "Send recruits to selection";
-            _rallyButton.TooltipText = "New soldiers march to the selected regiment";
-            _homeButton = TownButton(second, OrderRallyHome, StoneTheme.ButtonTint.Stone, confirm: false);
-            _homeButton.Text = "Muster at home";
-            _homeButton.TooltipText = "New soldiers form up in front of the town";
+            TownRow(actions, "Train");
+            _trainButton = TownAction(actions, "T", "Icon_ItemIcon_Sword_A.png", OrderTrain, StoneTheme.ButtonTint.Stone, confirm: true);
+            _trainArchersButton = TownAction(actions, "Y", "Icon_ItemIcon_Arrow.png", OrderTrainArchers, StoneTheme.ButtonTint.Stone, confirm: true);
+            _trainRidersButton = TownAction(actions, "U", "Icon_PictoIcon_Helmet.png", OrderTrainRiders, StoneTheme.ButtonTint.Stone, confirm: true);
+            _autoButton = TownAction(actions, "V", "Icon_PictoIcon_Reload.png", OrderToggleAutoTrain, StoneTheme.ButtonTint.Stone, confirm: false);
+
+            TownRow(actions, "Build");
+            _buildButton = TownAction(actions, "B", "Icon_PictoIcon_Tent.png", OrderBuildBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
+            _buildRangeButton = TownAction(actions, "N", "Icon_ItemIcon_Target.png", OrderBuildArcheryRange, StoneTheme.ButtonTint.Stone, confirm: true);
+            _buildStablesButton = TownAction(actions, "M", "Icon_ItemIcon_Horseshoes.png", OrderBuildStables, StoneTheme.ButtonTint.Stone, confirm: true);
+            // The fourth column is not a kind of soldier: a farm trains nobody, it feeds them.
+            // The same picture as the food on the top row, so the one is seen to raise the other.
+            _buildFarmButton = TownAction(actions, "C", "Icon_PictoIcon_Eat.png", OrderBuildFarm, StoneTheme.ButtonTint.Stone, confirm: true);
+
+            // One line, two rows deep, that says what the square under the pointer does,
+            // or else what is going on or what to do next. Its size is fixed, so the card
+            // never changes shape as the words do.
+            _townHint = new Label
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                ClipText = true,
+                MaxLinesVisible = 2,
+                CustomMinimumSize = new Vector2(0, 33),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            _townHint.AddThemeFontSizeOverride("font_size", StoneTheme.FontSmall);
+            _townHint.AddThemeConstantOverride("line_spacing", 0);
+            column.AddChild(_townHint);
 
             // ---- top centre: how the match ended ----
             VBoxContainer banner = new VBoxContainer { Name = "Banner", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -1253,6 +1741,68 @@ namespace Warhost.View
             return label;
         }
 
+        /// <summary>A small heading across the town panel's three columns: "Train", "Build".</summary>
+        private static void TownRow(GridContainer grid, string title)
+        {
+            Label heading = new Label { Text = title, VerticalAlignment = VerticalAlignment.Top, MouseFilter = Control.MouseFilterEnum.Ignore };
+            heading.AddThemeFontSizeOverride("font_size", StoneTheme.FontSmall);
+            heading.AddThemeColorOverride("font_color", StoneTheme.TextGold.Darkened(0.12f));
+            // Level with the middle of the squares beside it, not with the prices under them.
+            heading.CustomMinimumSize = new Vector2(0, ActionButton.Side);
+            heading.VerticalAlignment = VerticalAlignment.Center;
+            heading.SizeFlagsVertical = Control.SizeFlags.ShrinkBegin;
+            grid.AddChild(heading);
+        }
+
+        /// <summary>
+        /// Gives every town button the width of the widest thing it can ever say, so the
+        /// panel does not shift as gold and batch sizes change (the owner saw it move).
+        /// Done once per people, since the unit names are what differ.
+        /// </summary>
+        private void FixTownButtonWidths(string soldiers, string archers, string riders)
+        {
+            float soldiersWide = 0f, archersWide = 0f, ridersWide = 0f, costWide = 0f, riderCostWide = 0f;
+            for (int n = 1; n <= TrainBatch; n++)
+            {
+                soldiersWide = Mathf.Max(soldiersWide, ActionButton.Measure("Train " + n + " " + soldiers));
+                archersWide = Mathf.Max(archersWide, ActionButton.Measure("Train " + n + " " + archers));
+                ridersWide = Mathf.Max(ridersWide, ActionButton.Measure("Train " + n + " " + riders));
+                costWide = Mathf.Max(costWide, ActionButton.Measure((n * _config.SoldierCost).ToString()));
+                riderCostWide = Mathf.Max(riderCostWide, ActionButton.Measure((n * _config.RiderCost).ToString()));
+            }
+            float buildCostWide = Mathf.Max(
+                Mathf.Max(ActionButton.Measure(_config.BarracksCost.ToString()), ActionButton.Measure(_config.ArcheryRangeCost.ToString())),
+                Mathf.Max(ActionButton.Measure(_config.StablesCost.ToString()), ActionButton.Measure(_config.FarmCost.ToString())));
+            _trainButton.Reserve(soldiersWide, costWide);
+            _trainArchersButton.Reserve(archersWide, costWide);
+            _trainRidersButton.Reserve(ridersWide, riderCostWide);
+            _autoButton.Reserve(Mathf.Max(ActionButton.Measure("Keep training: on"), ActionButton.Measure("Keep training: off")), 0f);
+            _buildButton.Reserve(ActionButton.Measure("Barracks"), buildCostWide);
+            _buildRangeButton.Reserve(ActionButton.Measure("Archery range"), buildCostWide);
+            _buildStablesButton.Reserve(ActionButton.Measure("Stables"), buildCostWide);
+            _buildFarmButton.Reserve(ActionButton.Measure("Farm"), buildCostWide);
+        }
+
+        /// <summary>Puts how many are in training on the corner of a train square.</summary>
+        private static void ShowTraining(ActionButton button, int standing, int working, int queued, bool auto)
+        {
+            // With "keep training" on they are paid for one at a time, so a count of one would only flicker.
+            bool counting = working > 0 && (queued > 1 || (queued == 1 && !auto));
+            button.SetBadge(counting ? queued.ToString() : "");
+        }
+
+        private ActionButton TownAction(Container parent, string key, string icon, System.Action pressed, StoneTheme.ButtonTint tint, bool confirm, bool showCost = true)
+        {
+            ActionButton button = new ActionButton(key, icon, showCost);
+            button.SetTint(tint);
+            button.Pressed += pressed;
+            button.MouseEntered += () => _hoverAction = button;
+            button.MouseExited += () => { if (_hoverAction == button) _hoverAction = null; };
+            _uiAudio.WireButton(button, confirm);
+            parent.AddChild(button);
+            return button;
+        }
+
         private Button TownButton(Container row, System.Action pressed, StoneTheme.ButtonTint tint, bool confirm)
         {
             // Not focusable: Space must stay "pause", never "press the last button I clicked".
@@ -1275,18 +1825,7 @@ namespace Warhost.View
 
             // The panel always shows the side being commanded (Tab changes it).
             int team = _activeTeam;
-            int barracks = 0, working = 0, queued = 0;
-            bool auto = false;
-            var buildings = _sim.Buildings;
-            for (int id = 0; id < buildings.Length; id++)
-            {
-                Building b = buildings[id];
-                if (b.Team != team || b.Kind != BuildingKind.Barracks || !b.Alive) continue;
-                barracks++;
-                if (b.Working) working++;
-                queued += b.Queued + b.QueuedArchers;
-                auto |= b.AutoTrain;
-            }
+            TownTally town = TallyTown(team);
             int mines = 0;
             foreach (CapturePoint point in _sim.CapturePoints) if (point.Owner == team) mines++;
 
@@ -1298,28 +1837,103 @@ namespace Warhost.View
             _goldLabel.Text = gold.ToString();
             _incomeLabel.Text = "+" + _sim.IncomePerSecond(team) + "/s";
             _minesLabel.Text = mines + " / " + _sim.CapturePoints.Length;
+            int food = _sim.FoodCap(team), eaten = _sim.FoodUsed(team);
+            bool foodShort = food > 0 && eaten >= food;
+            _foodLabel.Text = eaten + " / " + food;
+            _foodLabel.AddThemeColorOverride("font_color", foodShort ? FoodShort : StoneTheme.TextLight);
+            // Said once each time it happens: with "keep training" on, nothing else shows why the barracks has stopped.
+            if (foodShort && !_foodWasShort && team == HumanTeam && _playing == null && !_sim.IsDefeated(team) && _sim.Winner < 0)
+                Notice("Your army is as big as you can feed. Build a farm to train more.");
+            _foodWasShort = foodShort;
             _armyLabel.Text = _sim.AliveCount(team).ToString();
-            _barracksLabel.Text = working + (barracks > working ? " (+" + (barracks - working) + ")" : "");
-            _queueLabel.Text = queued > 0 ? queued + " queued" : "";
+            _barracksLabel.Text = town.Working + (town.Standing > town.Working ? " (+" + (town.Standing - town.Working) + ")" : "");
+            _queueLabel.Text = town.Queued > 0 ? town.Queued + " queued" : "";
 
             bool canAct = !_sim.IsDefeated(team) && _sim.Winner < 0 && _playing == null;
-            _buildButton.Text = "Barracks  " + _config.BarracksCost + "  [B]";
-            _buildButton.Disabled = !canAct || gold < _config.BarracksCost || _sim.FreePlots(team) == 0;
-            _trainButton.Text = "Train " + TrainBatch + "  " + (TrainBatch * _config.SoldierCost) + "  [T]";
-            _trainButton.Disabled = !canAct || working == 0 || gold < _config.SoldierCost;
-            _trainArchersButton.Text = "Archers " + TrainBatch + "  " + (TrainBatch * _config.SoldierCost) + "  [Y]";
-            _trainArchersButton.Disabled = !canAct || working == 0 || gold < _config.SoldierCost;
-            _autoButton.Text = "Keep training: " + (auto ? "on" : "off") + "  [V]";
-            _autoButton.Disabled = !canAct || barracks == 0;
-            if (auto != _autoButtonStyledOn)
+            string noSoldiers = WhyNoTraining(team, town, BuildingKind.Barracks, gold);
+            string noArchers = WhyNoTraining(team, town, BuildingKind.ArcheryRange, gold);
+            string noRiders = WhyNoTraining(team, town, BuildingKind.Stables, gold);
+            string noBarracks = WhyNoBuilding(team, gold, BuildingKind.Barracks);
+            string noRange = WhyNoBuilding(team, gold, BuildingKind.ArcheryRange);
+            string noStables = WhyNoBuilding(team, gold, BuildingKind.Stables);
+            string noFarm = WhyNoBuilding(team, gold, BuildingKind.Farm);
+
+            // The train buttons say what a press will really get: a full batch, or as many
+            // as there is gold and food for (the sim trains what can be paid for and fed, and no more).
+            int unit = _sim.TeamInfo(team).UnitType;
+            int batch = TrainCount(team, BuildingKind.Barracks, gold, _config.SoldierCost);
+            int archerBatch = TrainCount(team, BuildingKind.ArcheryRange, gold, _config.SoldierCost);
+            int riderBatch = TrainCount(team, BuildingKind.Stables, gold, _config.RiderCost);
+            string soldiers = _config.Units[unit].Title;
+            string archers = _config.Units[_config.FindArcherFor(unit)].Title;
+            string riders = _config.Units[_config.FindRiderFor(unit)].Title;
+            string each = "Each costs " + _config.SoldierCost + " gold. They come out one at a time and form up outside the town.";
+            string eachRider = "Each costs " + _config.RiderCost + " gold and eats for two. Fast, tough mounted shock troops.";
+            if (unit != _townButtonsFor)
             {
-                _autoButtonStyledOn = auto;
-                StoneTheme.ApplyButtonTint(_autoButton, auto ? StoneTheme.ButtonTint.Green : StoneTheme.ButtonTint.Stone);
+                _townButtonsFor = unit;
+                FixTownButtonWidths(soldiers, archers, riders);
+            }
+            _trainButton.Say("Train " + batch + " " + soldiers, batch * _config.SoldierCost);
+            _trainButton.Allow(canAct && noSoldiers.Length == 0, noSoldiers.Length > 0 ? noSoldiers
+                : "Train " + batch + " " + soldiers + " at your barracks. They fight hand to hand. " + each);
+            _trainArchersButton.Say("Train " + archerBatch + " " + archers, archerBatch * _config.SoldierCost);
+            _trainArchersButton.Allow(canAct && noArchers.Length == 0, noArchers.Length > 0 ? noArchers
+                : "Train " + archerBatch + " " + archers + " at your archery range. They fight from a distance. " + each);
+            _trainRidersButton.Say("Train " + riderBatch + " " + riders, riderBatch * _config.RiderCost);
+            _trainRidersButton.Allow(canAct && noRiders.Length == 0, noRiders.Length > 0 ? noRiders
+                : "Train " + riderBatch + " " + riders + " at your stables. " + eachRider);
+
+            ShowTraining(_trainButton, town.Barracks, town.BarracksWorking, town.QueuedSoldiers, town.Auto);
+            ShowTraining(_trainArchersButton, town.Ranges, town.RangesWorking, town.QueuedArchers, town.Auto);
+            ShowTraining(_trainRidersButton, town.Stables, town.StablesWorking, town.QueuedRiders, town.Auto);
+
+            _autoButton.Say("Keep training: " + (town.Auto ? "on" : "off"));
+            _autoButton.Allow(canAct && town.Standing > 0, town.Standing == 0 ? "Build a barracks, archery range, or stables first."
+                : town.Auto ? "On: every training building trains whenever there is gold. Press to stop."
+                : "Off. Switch it on and every barracks, archery range, and stables trains whenever there is gold.");
+            if (town.Auto != _autoButtonStyledOn)
+            {
+                _autoButtonStyledOn = town.Auto;
+                _autoButton.SetTint(town.Auto ? StoneTheme.ButtonTint.Green : StoneTheme.ButtonTint.Stone);
             }
 
-            bool anySelected = _pickedCount > 0;
-            _rallyButton.Disabled = !canAct || barracks == 0 || !anySelected;
-            _homeButton.Disabled = !canAct || barracks == 0;
+            _buildButton.Say("Build a barracks", _config.BarracksCost);
+            _buildButton.Allow(canAct && noBarracks.Length == 0, noBarracks.Length > 0 ? noBarracks
+                : "Build a barracks on the next free plot in your town. " + soldiers + " are trained there. More barracks train them faster.");
+            _buildRangeButton.Say("Build an archery range", _config.ArcheryRangeCost);
+            _buildRangeButton.Allow(canAct && noRange.Length == 0, noRange.Length > 0 ? noRange
+                : "Build an archery range on the next free plot in your town. " + archers + " are trained there, and nowhere else.");
+            _buildStablesButton.Say("Build a stables", _config.StablesCost);
+            _buildStablesButton.Allow(canAct && noStables.Length == 0, noStables.Length > 0 ? noStables
+                : "Build stables on the next free plot in your town. " + riders + " are trained there, and nowhere else.");
+            _buildFarmButton.Say("Build a farm", _config.FarmCost);
+            _buildFarmButton.Allow(canAct && noFarm.Length == 0, noFarm.Length > 0 ? noFarm
+                : "Build a farm on the next free plot in your town. It feeds " + _config.FarmFood + " more soldiers, so you can keep a bigger army.");
+
+            // The line under the buttons: what is stopping you, or else what is happening.
+            string hint;
+            bool warn = false;
+            if (!canAct) hint = _playing != null ? "Watching a replay." : "";
+            else if (_pickedBuildings.Count > 0 && _pickedCount == 0) hint = "Right-click the ground to set its rally point.";
+            else if (town.Standing == 0) { hint = "Build a barracks first: soldiers are trained there."; warn = true; }
+            else if (town.Working == 0) { hint = "Being built. You can train when it is finished."; warn = true; }
+            else if (gold < _config.SoldierCost && town.Queued == 0) { hint = "Not enough gold to train."; warn = true; }
+            else if (foodShort) { hint = "Your army is as big as you can feed. Build a farm."; warn = true; }
+            else if (town.Queued > 0) hint = "Training " + town.Queued + ". They gather outside their building.";
+            else if (town.Auto) hint = "Training as gold comes in.";
+            else hint = "Click a building, then right-click the ground, to set its rally point.";
+            // The pointer on a square: say what that square does (or why it cannot be pressed).
+            if (_hoverAction != null && _hoverAction.IsVisibleInTree())
+            {
+                hint = _hoverAction.Line;
+                warn = _hoverAction.Disabled;
+            }
+            if (_townHint.Text != hint)
+            {
+                _townHint.Text = hint;
+                _townHint.AddThemeColorOverride("font_color", warn ? StoneTheme.TextGold : StoneTheme.TextMuted.Lightened(0.3f));
+            }
 
             if (_sim.Winner >= 0)
             {
@@ -1342,42 +1956,166 @@ namespace Warhost.View
             }
         }
 
-        private void OrderBuildBarracks()
+        /// <summary>What one side's town has to train with. Counted fresh each time: the panel and the orders both ask.</summary>
+        private struct TownTally
         {
-            if (!_sim.TeamInfo(_activeTeam).HasTown) return;
-            if (_playing == null && _sim.Gold(_activeTeam) >= _config.BarracksCost && _sim.FreePlots(_activeTeam) > 0)
-            {
-                _battleAudio.PlayBuildBarracks();
-            }
-            Send(Command.Build(0, 0, 0, BuildingKind.Barracks));
+            /// <summary>Barracks, archery ranges, and stables standing, finished or not.</summary>
+            public int Barracks, Ranges, Stables;
+            /// <summary>Those of them that are finished and can train.</summary>
+            public int BarracksWorking, RangesWorking, StablesWorking;
+            /// <summary>Soldiers, archers, and riders paid for and not yet trained.</summary>
+            public int QueuedSoldiers, QueuedArchers, QueuedRiders;
+            /// <summary>"Keep training" is on somewhere; recruits are being sent to a group in the field.</summary>
+            public bool Auto, Rallied;
+            /// <summary>Recruits are being sent to a waypoint the player put on the map.</summary>
+            public bool Waypoint;
+
+            public int Standing { get { return Barracks + Ranges + Stables; } }
+            public int Working { get { return BarracksWorking + RangesWorking + StablesWorking; } }
+            public int Queued { get { return QueuedSoldiers + QueuedArchers + QueuedRiders; } }
         }
 
-        /// <summary>Queues a batch at whichever of your barracks has the shortest queue.</summary>
-        private void OrderTrain()
+        private TownTally TallyTown(int team)
         {
-            int best = -1;
+            TownTally tally = default;
             var buildings = _sim.Buildings;
             for (int id = 0; id < buildings.Length; id++)
             {
                 Building b = buildings[id];
-                if (b.Team != _activeTeam || b.Kind != BuildingKind.Barracks || !b.Working) continue;
-                if (best < 0 || b.Queued + b.QueuedArchers < buildings[best].Queued + buildings[best].QueuedArchers) best = id;
+                if (b.Team != team || !b.Trains || !b.Alive) continue;
+                if (b.Kind == BuildingKind.ArcheryRange) { tally.Ranges++; tally.QueuedArchers += b.Waiting; if (b.Working) tally.RangesWorking++; }
+                else if (b.Kind == BuildingKind.Stables) { tally.Stables++; tally.QueuedRiders += b.Waiting; if (b.Working) tally.StablesWorking++; }
+                else { tally.Barracks++; tally.QueuedSoldiers += b.Waiting; if (b.Working) tally.BarracksWorking++; }
+                tally.Auto |= b.AutoTrain;
+                tally.Rallied |= b.Rally >= 0;
+                tally.Waypoint |= b.Waypoint && b.Rally < 0;
             }
-            if (best >= 0) Send(Command.ToBarracks(0, 0, 0, CommandType.Train, best, TrainBatch));
+            return tally;
         }
 
-        /// <summary>Queues a batch of ranged archers at whichever of your barracks has the shortest queue.</summary>
-        private void OrderTrainArchers()
+        /// <summary>How many units one press of Train gets with this much gold: a batch, or what can be paid for and fed.</summary>
+        private int TrainCount(int team, BuildingKind where, int gold, int unitCost)
         {
+            int affordable = unitCost > 0 ? gold / unitCost : TrainBatch;
+            int fed = FedCount(team, where);
+            if (fed < affordable) affordable = fed;
+            return affordable >= 1 && affordable < TrainBatch ? affordable : TrainBatch;
+        }
+
+        /// <summary>How many more of what a kind of building trains the side has food for.</summary>
+        private int FedCount(int team, BuildingKind where)
+        {
+            int eats = _sim.FoodOf(where, team);
+            return eats > 0 ? _sim.FoodFree(team) / eats : int.MaxValue;
+        }
+
+        private const string NoFood = "No food to spare: your army eats all that your headquarters and farms can feed. Build a farm.";
+
+        /// <summary>
+        /// Why units cannot be trained just now, in words for the player.
+        /// Empty when they can.
+        /// </summary>
+        private string WhyNoTraining(int team, TownTally town, BuildingKind kind, int gold)
+        {
+            if (kind == BuildingKind.ArcheryRange)
+            {
+                if (town.Ranges == 0) return "Build an archery range first: archers are trained there.";
+                if (town.RangesWorking == 0) return "Your archery range is still being built.";
+                if (gold < _config.SoldierCost) return "Not enough gold to train an archer.";
+                if (FedCount(team, kind) < 1) return NoFood;
+                return "";
+            }
+            if (kind == BuildingKind.Stables)
+            {
+                if (town.Stables == 0) return "Build stables first: mounted riders are trained there.";
+                if (town.StablesWorking == 0) return "Your stables are still being built.";
+                if (gold < _config.RiderCost) return "Not enough gold to train a rider.";
+                if (FedCount(team, kind) < 1) return NoFood;
+                return "";
+            }
+            if (town.Barracks == 0) return "Build a barracks first: soldiers are trained there.";
+            if (town.BarracksWorking == 0) return "Your barracks is still being built.";
+            if (gold < _config.SoldierCost) return "Not enough gold to train a soldier.";
+            if (FedCount(team, kind) < 1) return NoFood;
+            return "";
+        }
+
+        /// <summary>Why a barracks, archery range, or stables cannot be built just now. Empty when it can.</summary>
+        private string WhyNoBuilding(int team, int gold, BuildingKind kind)
+        {
+            int cost = kind == BuildingKind.ArcheryRange ? _config.ArcheryRangeCost
+                : kind == BuildingKind.Stables ? _config.StablesCost
+                : kind == BuildingKind.Farm ? _config.FarmCost
+                : _config.BarracksCost;
+            string label = kind == BuildingKind.ArcheryRange ? "An archery range"
+                : kind == BuildingKind.Stables ? "Stables"
+                : kind == BuildingKind.Farm ? "A farm"
+                : "A barracks";
+            if (_sim.FreePlots(team) == 0) return "There is no room left in the town to build.";
+            if (gold < cost) return label + " costs " + cost + " gold. You have " + gold + ".";
+            return "";
+        }
+
+        private void OrderBuildBarracks() { OrderBuilding(BuildingKind.Barracks); }
+
+        private void OrderBuildArcheryRange() { OrderBuilding(BuildingKind.ArcheryRange); }
+
+        private void OrderBuildStables() { OrderBuilding(BuildingKind.Stables); }
+
+        private void OrderBuildFarm() { OrderBuilding(BuildingKind.Farm); }
+
+        private void OrderBuilding(BuildingKind kind)
+        {
+            if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
+            // Pressing the key when it cannot be done says why, where a dead button would say nothing.
+            string why = WhyNoBuilding(_activeTeam, _sim.Gold(_activeTeam), kind);
+            if (why.Length > 0) { Notice(why); return; }
+            _battleAudio.PlayBuildBarracks();
+            Send(Command.Build(0, 0, 0, kind));
+        }
+
+        private void OrderTrain() { OrderTraining(BuildingKind.Barracks); }
+
+        private void OrderTrainArchers() { OrderTraining(BuildingKind.ArcheryRange); }
+
+        private void OrderTrainRiders() { OrderTraining(BuildingKind.Stables); }
+
+        /// <summary>
+        /// Queues a batch of recruits at whichever of your matching buildings has the shortest queue.
+        /// </summary>
+        private void OrderTraining(BuildingKind where)
+        {
+            if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
+            string why = WhyNoTraining(_activeTeam, TallyTown(_activeTeam), where, _sim.Gold(_activeTeam));
+            if (why.Length > 0) { Notice(why); return; }
+
+            // At a building of that kind the player has picked, if there is one; else
+            // wherever the queue is shortest.
             int best = -1;
             var buildings = _sim.Buildings;
-            for (int id = 0; id < buildings.Length; id++)
+            foreach (int id in _pickedBuildings)
+            {
+                if (id >= buildings.Length || buildings[id].Team != _activeTeam || buildings[id].Kind != where || !buildings[id].Working) continue;
+                if (best < 0 || buildings[id].Waiting < buildings[best].Waiting) best = id;
+            }
+            for (int id = 0; id < buildings.Length && best < 0; id++)
             {
                 Building b = buildings[id];
-                if (b.Team != _activeTeam || b.Kind != BuildingKind.Barracks || !b.Working) continue;
-                if (best < 0 || b.Queued + b.QueuedArchers < buildings[best].Queued + buildings[best].QueuedArchers) best = id;
+                if (b.Team != _activeTeam || b.Kind != where || !b.Working) continue;
+                int least = id;
+                for (int other = id + 1; other < buildings.Length; other++)
+                {
+                    Building o = buildings[other];
+                    if (o.Team == _activeTeam && o.Kind == where && o.Working && o.Waiting < buildings[least].Waiting) least = other;
+                }
+                best = least;
             }
-            if (best >= 0) Send(Command.ToBarracks(0, 0, 0, CommandType.TrainArchers, best, TrainBatch));
+            if (best < 0) return;
+            CommandType cmd = where == BuildingKind.ArcheryRange ? CommandType.TrainArchers
+                : where == BuildingKind.Stables ? CommandType.TrainRiders
+                : CommandType.Train;
+            Send(Command.ToBarracks(0, 0, 0, cmd, best, TrainBatch));
+            _battleAudio.PlayTrain();
         }
 
         private void OrderToggleAutoTrain()
@@ -1386,25 +2124,72 @@ namespace Warhost.View
             var buildings = _sim.Buildings;
             for (int id = 0; id < buildings.Length; id++)
             {
-                if (buildings[id].Team == _activeTeam && buildings[id].Kind == BuildingKind.Barracks && buildings[id].Alive) anyOn |= buildings[id].AutoTrain;
+                if (buildings[id].Team == _activeTeam && buildings[id].Trains && buildings[id].Alive) anyOn |= buildings[id].AutoTrain;
             }
             ToEveryBarracks(CommandType.AutoTrain, anyOn ? 0 : 1);
         }
 
-        private void OrderRallyToSelected()
+        /// <summary>
+        /// Right-click with buildings picked: their rally point. On the ground, new soldiers
+        /// from those buildings walk there and gather; on one of the picked buildings
+        /// itself, the rally point is cleared and they gather outside the door again.
+        /// </summary>
+        private void OrderRallyPoint(Vector2 screen)
         {
-            // Recruits go to the group most of the picked soldiers are in.
-            int most = -1;
-            for (int r = 0; r < _sim.RegimentCount; r++)
+            if (_playing != null) return;
+            int under = BuildingAt(screen);
+            bool clear = under >= 0 && _pickedBuildings.Contains(under);
+            if (!clear && !_rig.ScreenToGround(screen, out _)) return;         // clicked the sky
+            _rig.ScreenToGround(screen, out Vector3 ground);
+            var buildings = _sim.Buildings;
+            int told = 0;
+            foreach (int id in _pickedBuildings)
             {
-                if (_pickedIn[r] > 0 && (most < 0 || _pickedIn[r] > _pickedIn[most])) most = r;
+                if (id >= buildings.Length || !buildings[id].Alive || buildings[id].Team != _activeTeam || !buildings[id].Trains) continue;
+                // Ground X and Z are the sim's x and y.
+                if (clear) Send(Command.ToBarracks(0, 0, 0, CommandType.Rally, id, -1));
+                else Send(Command.RallyPoint(0, 0, 0, id, FixView.ToFix(ground.X), FixView.ToFix(ground.Z)));
+                told++;
             }
-            if (most >= 0) ToEveryBarracks(CommandType.Rally, most);
+            if (told == 0) return;
+            _battleAudio.PlayOrderMove();
+            Notice(clear ? "Rally point cleared: new soldiers gather outside the building." : "Rally point set: new soldiers will gather at the flag.");
         }
 
-        private void OrderRallyHome()
+        /// <summary>
+        /// The building of yours under a point on the screen, or -1. A ray from the camera
+        /// against each building's box, since a click on a roof is a long way from the
+        /// spot on the ground behind it.
+        /// </summary>
+        private int BuildingAt(Vector2 screen)
         {
-            ToEveryBarracks(CommandType.Rally, -1);
+            Camera3D camera = _rig.Camera;
+            Vector3 from = camera.ProjectRayOrigin(screen), dir = camera.ProjectRayNormal(screen);
+            float cell = _sim.Map.CellSizeUnits;
+            var buildings = _sim.Buildings;
+            int best = -1;
+            float nearest = float.MaxValue;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (!b.Alive || b.Team != _activeTeam) continue;
+                Vector3 low = new Vector3(b.CellX * cell, 0f, b.CellY * cell);
+                Vector3 high = new Vector3((b.CellX + b.CellW) * cell, b.Kind == BuildingKind.Headquarters ? 9f : 6f, (b.CellY + b.CellH) * cell);
+                float enter = 0f, leave = float.MaxValue;
+                bool hit = true;
+                for (int axis = 0; axis < 3 && hit; axis++)
+                {
+                    float o = from[axis], d = dir[axis];
+                    if (Mathf.Abs(d) < 1e-6f) { hit = o >= low[axis] && o <= high[axis]; continue; }
+                    float a = (low[axis] - o) / d, c = (high[axis] - o) / d;
+                    if (a > c) { float swap = a; a = c; c = swap; }
+                    if (a > enter) enter = a;
+                    if (c < leave) leave = c;
+                    hit = enter <= leave;
+                }
+                if (hit && enter < nearest) { nearest = enter; best = id; }
+            }
+            return best;
         }
 
         private void ToEveryBarracks(CommandType type, int value)
@@ -1413,7 +2198,7 @@ namespace Warhost.View
             for (int id = 0; id < buildings.Length; id++)
             {
                 Building b = buildings[id];
-                if (b.Team == _activeTeam && b.Kind == BuildingKind.Barracks && b.Alive) Send(Command.ToBarracks(0, 0, 0, type, id, value));
+                if (b.Team == _activeTeam && b.Trains && b.Alive) Send(Command.ToBarracks(0, 0, 0, type, id, value));
             }
         }
 
@@ -1491,6 +2276,13 @@ namespace Warhost.View
         private void Send(Command command)
         {
             if (_playing != null) return;       // a replay takes no new orders
+            if (_netMatch)
+            {
+                // Online, an order goes to the server and nowhere else. It comes back in a
+                // turn, to this game and the others alike, with the tick it runs on.
+                if (!_netStopped) _net?.SendOrder(command);
+                return;
+            }
             command.Tick = _sim.CurrentTick + 1;
             command.Player = (byte)_activeTeam;
             command.Sequence = _sequence[_activeTeam]++;
@@ -1521,7 +2313,7 @@ namespace Warhost.View
         {
             if (_pickedCount == 0) return;
             Send(Command.ToSoldiers(0, 0, 0, CommandType.Hold, PickedSoldiers(), Fix.Zero, Fix.Zero));
-            if (_playing == null) _battleAudio.PlayFormationChange();
+            if (_playing == null) _battleAudio.PlayOrderHold();
         }
     }
 }

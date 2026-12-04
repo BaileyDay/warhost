@@ -27,8 +27,8 @@ namespace Warhost.Sim
             _cellCount = new int[cells];
             _cellStart = new int[cells + 1];
             _cellFill = new int[cells];
-            _teamCell = new int[TeamCount][];
-            for (int t = 0; t < TeamCount; t++) _teamCell[t] = new int[cells];
+            _teamCell = new int[MaxTeams][];
+            for (int t = 0; t < MaxTeams; t++) _teamCell[t] = new int[cells];
             _sortedIndex = new int[_capacity];
             _sortedX = new int[_capacity];
             _sortedY = new int[_capacity];
@@ -82,7 +82,7 @@ namespace Warhost.Sim
             int shift = Map.CellShift;
 
             Array.Clear(_cellCount, 0, cells);
-            for (int t = 0; t < TeamCount; t++) Array.Clear(_teamCell[t], 0, cells);
+            for (int t = 0; t < MaxTeams; t++) Array.Clear(_teamCell[t], 0, cells);
 
             for (int i = 0; i < _highWater; i++)
             {

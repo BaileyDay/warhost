@@ -11,8 +11,9 @@
   "cellSize": 2,
 
   "soldierCapacity": 20000,
-  "regimentCapacity": 256,
-  "flowFieldCacheSize": 32,
+  // Groups the players make by selecting soldiers each take one of these.
+  "regimentCapacity": 512,
+  "flowFieldCacheSize": 64,
 
   // ---- bodies ----
   "soldierRadius": 0.4,
@@ -66,6 +67,8 @@
   // ---- buildings ----
   "hqHealth": 100000,
   "barracksHealth": 40000,
+  "archeryRangeHealth": 40000,
+  "stablesHealth": 45000,
   // Taken off every blow that lands on a building.
   "buildingDefense": 6,
   // How close a soldier's centre must be to a building's wall to strike it.
@@ -79,10 +82,39 @@
   "barracksBuildTicks": 400,
   // Ticks between soldiers leaving a barracks. 5 ticks is four soldiers a second.
   "barracksSpawnTicks": 5,
+  // An archery range trains archers the way a barracks trains soldiers, at the same pace
+  // and the same price a head. Archers come from nowhere else.
+  "archeryRangeCost": 400,
+  "archeryRangeBuildTicks": 400,
+  // Stables train mounted cavalry riders (horses, wargs, griffins) — faster and tougher, at higher cost.
+  "stablesCost": 500,
+  "stablesBuildTicks": 450,
+  "riderCost": 10,
 
   // ---- taking mines ----
   "captureRadius": 12.0,
   // Soldier-ticks needed to take a mine. Each soldier on it (up to captureRateCap) adds one a tick.
   "captureThreshold": 6000,
-  "captureRateCap": 30
+  "captureRateCap": 30,
+
+  // ---- food ----
+  // How big an army a side can keep. A standing headquarters feeds hqFood, and every
+  // finished farm in the town feeds farmFood more. Each soldier eats 1 and each rider 2
+  // ("food" in units.json). A side eating all it has trains nobody; it never loses
+  // soldiers it already has. A farm is built on a town plot like a barracks.
+  "hqFood": 400,
+  "farmFood": 500,
+  "farmCost": 300,
+  "farmBuildTicks": 300,
+  "farmHealth": 25000,
+
+  // ---- goblin encampment (center jungle creep) ----
+  "goblinCampIncomePerSecond": 10,
+  "goblinInitialCount": 20,
+  "goblinWaveStep": 8,
+  "goblinSpawnTicks": 900,
+  "goblinMaxAlive": 120,
+  // Goblins do not stand in a block. A few stay on the camp; the rest go about in small
+  // bands, ambling to a spot within this many metres, stopping a while, and moving on.
+  "goblinWanderRadius": 34
 }

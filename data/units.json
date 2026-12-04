@@ -10,30 +10,74 @@
   // Damage per blow = attack - the victim's defense. Because defense comes off every
   // blow, it hurts fast light hitters much more than slow heavy ones.
   //
+  // Balanced as a set on 3 December 2026: read "Balance" in data/README.md before changing
+  // a number. Two things to know first:
+  //   - A fight is counted in whole blows. A point of attack or health either changes
+  //     nothing or changes how many blows a kill takes, and that swings the whole matchup.
+  //     `balance show` prints the blows; `balance card` re-runs the standard fights.
+  //   - Speed wins matches (the faster side gets to the mines first), so the faster a
+  //     people is, the worse it must be in a stand-up fight. Orcs beat humans beat elves
+  //     head-on, by about as much as their speed costs or gains them.
+  // Foot and archers cost soldierCost, riders riderCost (sim.json).
+  //
+  //   food           how much one eats out of what its side can feed (hqFood and farmFood
+  //                  in sim.json). 1 unless written. A rider eats 2, the same ratio as its
+  //                  price: at 1 an army at its limit would be better off all riders,
+  //                  which would undo "riders lose narrowly to foot for the same gold".
+  //
   // "faction" is the name shown in the game. "width" and "height" only change how big
   // the soldier is drawn: every soldier takes up the same room in the simulation.
   "units": [
-    // Humans: the middle of everything, and the best armoured.
+    // ---- foot: the line. Beats archers it can reach, and beats riders for the same gold. ----
+
+    // Humans: the middle of everything, and the best armoured. The other eight are measured against this one.
     { "name": "human", "title": "Peasants", "faction": "Humans", "health": 100, "attack": 26, "defense": 6, "cooldownTicks": 10, "speed": 2.0 },
 
     // Orcs: big, slow, and hit hard enough that armour barely matters. Little armour of their own.
-    { "name": "orc", "title": "Brutes", "faction": "Orcs", "health": 130, "attack": 36, "defense": 2, "cooldownTicks": 16, "speed": 1.7,
+    // One swing a second, but 43 is the least that fells a human in three blows and an elf in two.
+    { "name": "orc", "title": "Brutes", "faction": "Orcs", "health": 140, "attack": 43, "defense": 2, "cooldownTicks": 21, "speed": 1.8,
       "width": 1.2, "height": 1.12 },
 
     // Elves: quick on their feet and quick to strike, but fragile, and their light blows suffer against armour.
-    { "name": "elf", "title": "Blade-dancers", "faction": "Elves", "health": 80, "attack": 20, "defense": 3, "cooldownTicks": 5, "speed": 2.4,
+    // Four swings a second. Attack 21 would kill a human in seven blows instead of eight and turn that fight round.
+    { "name": "elf", "title": "Blade-dancers", "faction": "Elves", "health": 80, "attack": 20, "defense": 3, "cooldownTicks": 5, "speed": 2.3,
       "width": 0.88, "height": 1.06 },
 
-    // Human Archers: peasant levy bowmen with deliberate long-range volleys.
-    { "name": "human_archer", "title": "Archers", "faction": "Humans", "health": 65, "attack": 22, "defense": 2, "cooldownTicks": 64, "speed": 2.0,
-      "range": 38.0 },
+    // ---- archers: support. Every one of them shoots at once, so they are worth more the bigger
+    //      the battle. Weak alone (foot that reaches them wins easily), strong behind a line. ----
+
+    // Human Archers: peasant levy bowmen with deliberate long-range volleys. The middle range.
+    { "name": "human_archer", "title": "Archers", "faction": "Humans", "health": 50, "attack": 16, "defense": 2, "cooldownTicks": 60, "speed": 2.0,
+      "range": 36.0 },
 
     // Orc Spear-Throwers: heavy javelin skirmishers — tougher and harder-hitting, slower heavy throws.
-    { "name": "orc_archer", "title": "Spear-throwers", "faction": "Orcs", "health": 85, "attack": 30, "defense": 1, "cooldownTicks": 76, "speed": 1.75,
-      "range": 30.0, "width": 1.15, "height": 1.08 },
+    // Shortest range, one throw every five seconds, but a spear goes through armour: the answer to riders.
+    { "name": "orc_archer", "title": "Spear-throwers", "faction": "Orcs", "health": 65, "attack": 30, "defense": 1, "cooldownTicks": 100, "speed": 1.8,
+      "range": 26.0, "width": 1.15, "height": 1.08 },
 
     // Elf Archers: agile woodland longbowmen — extreme range and quicker draw, but fragile in melee.
-    { "name": "elf_archer", "title": "Archers", "faction": "Elves", "health": 55, "attack": 20, "defense": 1, "cooldownTicks": 48, "speed": 2.35,
-      "range": 48.0, "width": 0.88, "height": 1.06 }
+    // Light arrows: good against bare orcs, poor against human armour.
+    { "name": "elf_archer", "title": "Archers", "faction": "Elves", "health": 42, "attack": 13, "defense": 1, "cooldownTicks": 40, "speed": 2.3,
+      "range": 46.0, "width": 0.88, "height": 1.06 },
+
+    // ---- riders: twice the price. Fast, and they ride down archers (two blows each); for the
+    //      same gold they lose narrowly to foot, so they are not a better line. ----
+
+    // Human Militia Riders: fast armored lancers on sturdy bay horses. Arrows mostly bounce off.
+    { "name": "human_rider", "title": "Militia riders", "faction": "Humans", "health": 150, "attack": 34, "defense": 7, "cooldownTicks": 11, "speed": 3.5, "food": 2 },
+
+    // Orc Warg Riders: ferocious shock cavalry on snarling dire wargs. The toughest and the slowest riders.
+    { "name": "orc_rider", "title": "Warg riders", "faction": "Orcs", "health": 220, "attack": 51, "defense": 3, "cooldownTicks": 21, "speed": 3.2, "food": 2 },
+
+    // Elf Griffin Riders: lightning-fast winged shock strikers with silver glaives. The quickest thing
+    // on the map and the frailest rider: for taking mines and catching archers, not for a melee.
+    { "name": "elf_rider", "title": "Griffin riders", "faction": "Elves", "health": 120, "attack": 30, "defense": 4, "cooldownTicks": 7, "speed": 4.0, "food": 2 },
+
+    // Goblin Raiders: sneaky, fast jungle creep swarm fighters guarding the center encampment.
+    { "name": "goblin", "title": "Goblins", "faction": "Goblins", "health": 48, "attack": 16, "defense": 1, "cooldownTicks": 8, "speed": 2.5 },
+
+    // Goblin Shamans: tribal hex-casters lobbing ranged bolts from behind the goblin swarm.
+    { "name": "goblin_shaman", "title": "Goblin shamans", "faction": "Goblins", "health": 55, "attack": 22, "defense": 1, "cooldownTicks": 46, "speed": 2.1,
+      "range": 28.0 }
   ]
 }

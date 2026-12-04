@@ -21,11 +21,12 @@ namespace Warhost.View
         private GameSettings _settings = null!;
         private UiAudio? _audio;
         private Control _root = null!;
-        private CheckButton _fullscreen = null!, _vsync = null!, _debug = null!, _help = null!, _deaths = null!;
-        private CheckButton _shadows = null!, _antiAliasing = null!, _blood = null!;
+        private CheckButton _fullscreen = null!, _vsync = null!, _help = null!, _deaths = null!;
+        private CheckButton _shadows = null!, _antiAliasing = null!, _blood = null!, _heavyGore = null!;
         private OptionButton _maxFps = null!;
-        private HSlider _panSpeed = null!;
-        private Label _panValue = null!;
+        private OptionButton _look = null!;
+        private HSlider _panSpeed = null!, _music = null!;
+        private Label _panValue = null!, _musicValue = null!;
         private Label _embeddedNote = null!;
         private Button _resume = null!;
 
@@ -103,6 +104,23 @@ namespace Warhost.View
             _audio?.WireOption(_maxFps);
             grid.AddChild(_maxFps);
 
+            grid.AddChild(RowLabel("Look"));
+            _look = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd, CustomMinimumSize = new Vector2(104, 0) };
+            string looksHelp = "";
+            foreach (Look look in Looks.All)
+            {
+                _look.AddItem(look.Title);
+                looksHelp += (looksHelp.Length > 0 ? "\n" : "") + look.Title + ": " + look.Blurb;
+            }
+            _look.TooltipText = looksHelp;
+            _look.ItemSelected += index =>
+            {
+                _settings.Look = Looks.All[(int)index].Name;
+                Commit();
+            };
+            _audio?.WireOption(_look);
+            grid.AddChild(_look);
+
             _shadows = AddToggle(grid, "Shadows", on => { _settings.Shadows = on; });
             _antiAliasing = AddToggle(grid, "Anti-aliasing", on => { _settings.AntiAliasing = on; });
 
@@ -128,10 +146,33 @@ namespace Warhost.View
             panRow.AddChild(_panValue);
             grid.AddChild(panRow);
 
-            _debug = AddToggle(grid, "Show debug overlay", on => { _settings.ShowDebugOverlay = on; });
-            _help = AddToggle(grid, "Show key help", on => { _settings.ShowKeyHelp = on; });
+            grid.AddChild(RowLabel("Music"));
+            HBoxContainer musicRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
+            musicRow.AddThemeConstantOverride("separation", 6);
+            _music = new HSlider
+            {
+                MinValue = 0, MaxValue = 100, Step = 5,
+                CustomMinimumSize = new Vector2(120, 20),
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            };
+            _musicValue = new Label { CustomMinimumSize = new Vector2(34, 0), HorizontalAlignment = HorizontalAlignment.Right };
+            _musicValue.AddThemeColorOverride("font_color", StoneTheme.TextGold);
+            _music.ValueChanged += value =>
+            {
+                _settings.MusicVolume = (float)value / 100f;
+                _musicValue.Text = value <= 0 ? "off" : value.ToString("0") + "%";
+                Commit();
+            };
+            // (No tick sound on this one: it would play over the very thing being judged.)
+            musicRow.AddChild(_music);
+            musicRow.AddChild(_musicValue);
+            grid.AddChild(musicRow);
+
+            _help = AddToggle(grid, "Show controls", on => { _settings.ShowKeyHelp = on; });
             _deaths = AddToggle(grid, "Show the fallen", on => { _settings.ShowDeathMarks = on; });
             _blood = AddToggle(grid, "Blood and gore", on => { _settings.Blood = on; });
+            _heavyGore = AddToggle(grid, "Heavy gore", on => { _settings.HeavyGore = on; });
+            _heavyGore.TooltipText = "Heads and limbs come off, stumps bleed, and there is more blood all round.\nNeeds \"Blood and gore\" on.";
 
             _embeddedNote = new Label
             {
@@ -151,9 +192,10 @@ namespace Warhost.View
             generate.AddThemeConstantOverride("separation", 8);
             column.AddChild(generate);
             generate.AddChild(RowLabel("New map"));
-            OptionButton style = new OptionButton { CustomMinimumSize = new Vector2(104, 0), TooltipText = "Open country: scattered rock and woods.\nDeep forest: woods edge to edge, towns in clearings, narrow roads between them." };
+            OptionButton style = new OptionButton { CustomMinimumSize = new Vector2(104, 0), TooltipText = "Open country: scattered rock and woods.\nDeep forest: woods edge to edge, towns in clearings, narrow roads between them.\nThe grove: one great clearing in the woods, with a ring of trees round its middle." };
             style.AddItem("Open country");
             style.AddItem("Deep forest");
+            style.AddItem("The grove");
             _audio?.WireOption(style);
             generate.AddChild(style);
             SpinBox players = new SpinBox
@@ -164,9 +206,9 @@ namespace Warhost.View
                 TooltipText = "Players",
             };
             generate.AddChild(players);
-            Button start = new Button { Text = "Generate  [G]" };
+            Button start = new Button { Text = "Generate" };
             StoneTheme.ApplyButtonTint(start, StoneTheme.ButtonTint.Blue);
-            start.Pressed += () => GenerateRequested?.Invoke((int)players.Value, style.Selected == 1 ? MapStyle.Forest : MapStyle.Open);
+            start.Pressed += () => GenerateRequested?.Invoke((int)players.Value, (MapStyle)Mathf.Clamp(style.Selected, 0, 2));
             _audio?.WireButton(start, confirm: true);
             generate.AddChild(start);
 
@@ -229,16 +271,20 @@ namespace Warhost.View
         {
             _fullscreen.SetPressedNoSignal(_settings.Fullscreen);
             _vsync.SetPressedNoSignal(_settings.VSync);
-            _debug.SetPressedNoSignal(_settings.ShowDebugOverlay);
             _help.SetPressedNoSignal(_settings.ShowKeyHelp);
             _deaths.SetPressedNoSignal(_settings.ShowDeathMarks);
             _blood.SetPressedNoSignal(_settings.Blood);
+            _heavyGore.SetPressedNoSignal(_settings.HeavyGore);
             _shadows.SetPressedNoSignal(_settings.Shadows);
             _antiAliasing.SetPressedNoSignal(_settings.AntiAliasing);
             int index = Array.IndexOf(GameSettings.FpsChoices, _settings.MaxFps);
             _maxFps.Select(index < 0 ? 0 : index);
+            _look.Select(Looks.IndexOf(_settings.Look));
             _panSpeed.SetValueNoSignal(_settings.PanSpeed);
             _panValue.Text = _settings.PanSpeed.ToString("0.00") + "x";
+            int music = Mathf.RoundToInt(_settings.MusicVolume * 100f);
+            _music.SetValueNoSignal(music);
+            _musicValue.Text = music <= 0 ? "off" : music + "%";
             _embeddedNote.Visible = GameSettings.WindowIsEmbedded;
         }
 

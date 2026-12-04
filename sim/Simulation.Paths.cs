@@ -15,6 +15,7 @@ namespace Warhost.Sim
     {
         private const int MaxWaypoints = 32;
         private const int WaitLimit = 60;                   // ticks the anchor will stand and wait for stragglers
+        private const int StreamWaitLimit = 600;            // ticks a streaming crowd's anchor will wait at the end of its route for the crowd
         private const int MinColumns = 3;
 
         private int[] _wayX = System.Array.Empty<int>(), _wayY = System.Array.Empty<int>();
@@ -22,8 +23,96 @@ namespace Warhost.Sim
 
         private void InitPaths()
         {
+            InitCrowdHomes();
             _wayX = new int[_regs.Length * MaxWaypoints];
             _wayY = new int[_regs.Length * MaxWaypoints];
+            _queueX = new int[_regs.Length * MaxQueued];
+            _queueY = new int[_regs.Length * MaxQueued];
+            _queueAttack = new bool[_regs.Length * MaxQueued];
+        }
+
+        // ---- orders given with "do this next" ---------------------------------------------------
+
+        /// <summary>How many orders a group can have waiting. One more than this is dropped.</summary>
+        public const int MaxQueued = 8;
+
+        private int[] _queueX = System.Array.Empty<int>(), _queueY = System.Array.Empty<int>();
+        private bool[] _queueAttack = System.Array.Empty<bool>();
+
+        /// <summary>The orders a regiment has waiting, for drawing. Raw Fix.</summary>
+        public int QueuedCount(int regiment)
+        {
+            return _regs[regiment].QueueCount;
+        }
+
+        public void GetQueued(int regiment, int index, out int x, out int y, out bool attack)
+        {
+            int k = regiment * MaxQueued + index;
+            x = _queueX[k];
+            y = _queueY[k];
+            attack = _queueAttack[k];
+        }
+
+        private void QueueOrder(int r, int x, int y, bool attack)
+        {
+            ref Regiment reg = ref _regs[r];
+            if (reg.QueueCount >= MaxQueued) return;
+            int k = r * MaxQueued + reg.QueueCount++;
+            _queueX[k] = x;
+            _queueY[k] = y;
+            _queueAttack[k] = attack;
+        }
+
+        /// <summary>
+        /// A regiment that has finished what it was doing takes up the next order it has
+        /// waiting. An attack-moving one finishes its fighting and its chasing first.
+        /// </summary>
+        private void TakeNextOrder(int r)
+        {
+            ref Regiment reg = ref _regs[r];
+            if (reg.QueueCount == 0 || !reg.Arrived || reg.Pursuing) return;
+            if (reg.Mode == RegimentMode.AttackMove && reg.EngagedCount > 0) return;
+
+            int first = r * MaxQueued;
+            int x = _queueX[first], y = _queueY[first];
+            bool attack = _queueAttack[first];
+            reg.QueueCount--;
+            for (int q = 0; q < reg.QueueCount; q++)
+            {
+                _queueX[first + q] = _queueX[first + q + 1];
+                _queueY[first + q] = _queueY[first + q + 1];
+                _queueAttack[first + q] = _queueAttack[first + q + 1];
+            }
+            SendTo(ref reg, x, y, attack);
+        }
+
+        /// <summary>Points a regiment at a place: the one thing a Move or AttackMove order does.</summary>
+        private void SendTo(ref Regiment reg, int orderX, int orderY, bool attack)
+        {
+            int radius = Config.SoldierRadius;
+            int x = Clamp(orderX, radius, Map.WidthRaw - radius);
+            int y = Clamp(orderY, radius, Map.HeightRaw - radius);
+            int cx = x >> Map.CellShift, cy = y >> Map.CellShift;
+            int cell = cy * Map.Width + cx;
+            if (Map.IsBlockedIndex(cell))
+            {
+                // Ordered onto a wall: go to the nearest open cell instead.
+                cell = Map.NearestOpenCell(cx, cy);
+                if (cell < 0) return;
+                x = Map.CellCenter(cell % Map.Width);
+                y = Map.CellCenter(cell / Map.Width);
+            }
+            reg.TargetX = x;
+            reg.TargetY = y;
+            reg.TargetCell = cell;
+            reg.GoalX = x;
+            reg.GoalY = y;
+            reg.Pursuing = false;
+            reg.Arrived = false;
+            reg.WayCount = 0;           // a new route is worked out when it next moves
+            reg.WayIndex = 0;
+            reg.WaitTicks = 0;
+            reg.Mode = attack ? RegimentMode.AttackMove : RegimentMode.Move;
         }
 
         /// <summary>The waypoints a regiment still has to visit, for debug drawing. Raw Fix.</summary>
@@ -245,8 +334,13 @@ namespace Warhost.Sim
             int k = r * MaxWaypoints + reg.WayIndex;
             long toX = (long)_wayX[k] - reg.AnchorX, toY = (long)_wayY[k] - reg.AnchorY;
             long toWaypoint2 = toX * toX + toY * toY;
-            int step = _unitMarchSpeed[reg.UnitType];
+            // The anchor of a streaming crowd leads nobody: it walks the route at a soldier's
+            // own pace, so that it gets there when they do, and it is how the group knows
+            // it has arrived.
+            int step = reg.Streams ? _unitSpeed[reg.UnitType] : _unitMarchSpeed[reg.UnitType];
             if (reg.Marching) step = (int)((long)step * Config.MarchBoost / Fix.OneRaw);
+            // A goblin band wandering about its camp strolls. Gone after somebody, it runs.
+            if (reg.Team == CreepTeam && !reg.Pursuing) step = step * 2 / 5;
 
             // Do not run away from the soldiers. If the body of the regiment is well
             // behind, stand and wait; if it still has not caught up after a few seconds,
@@ -265,6 +359,12 @@ namespace Warhost.Sim
             {
                 reg.WaitTicks = 0;
             }
+            else if (reg.Streams)
+            {
+                // Nobody is waited for on the way: the crowd may be going round both
+                // sides of a town, with its middle nowhere near the route. The anchor
+                // waits at the end instead (below), and WaitTicks counts that.
+            }
             else if (behind)
             {
                 if (reg.WaitTicks < WaitLimit)
@@ -280,6 +380,30 @@ namespace Warhost.Sim
             }
 
             int dist = Isqrt(toWaypoint2);
+            if (dist <= step && reg.Streams && reg.WayIndex + 1 >= reg.WayCount
+                && _wayX[k] == reg.TargetX && _wayY[k] == reg.TargetY && reg.WaitTicks < StreamWaitLimit)
+            {
+                // At the end of the route, but a streaming crowd has only arrived when
+                // the crowd has: wait here until its middle is close, though not for
+                // ever, or a few soldiers stuck somewhere would hold up the next order.
+                // Beside a building or wall the crowd cannot sit symmetrically around
+                // Target, so widen the arrival radius there instead of stalling 30 seconds.
+                int targetClear = Map.ClearanceAt(reg.TargetX, reg.TargetY);
+                int wantClear = (reg.CrowdRadius >> Map.CellShift) * MapGrid.ClearancePerCell;
+                long near = targetClear < wantClear
+                    ? reg.CrowdRadius * 3 / 4 + (2 << Fix.FractionalBits)
+                    : reg.CrowdRadius / 4 + (2 << Fix.FractionalBits);
+                long gx = (long)reg.CentroidX - reg.TargetX, gy = (long)reg.CentroidY - reg.TargetY;
+                if (gx * gx + gy * gy > near * near)
+                {
+                    reg.VelX = (int)toX;
+                    reg.VelY = (int)toY;
+                    reg.AnchorX = _wayX[k];
+                    reg.AnchorY = _wayY[k];
+                    reg.WaitTicks++;
+                    return;
+                }
+            }
             if (dist <= step)
             {
                 reg.VelX = (int)toX;
@@ -331,7 +455,7 @@ namespace Warhost.Sim
                 reg.Trail = 0;
                 return;
             }
-            if (reg.Formation == Formation.Wedge || reg.Count == 0)
+            if (reg.Formation == Formation.Wedge || reg.Formation == Formation.Mob || reg.Count == 0)
             {
                 reg.WidthColumns = reg.Columns;
                 reg.Side = 0;
