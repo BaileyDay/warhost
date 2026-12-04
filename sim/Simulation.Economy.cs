@@ -429,6 +429,34 @@ namespace Warhost.Sim
                 return;
             }
 
+            if (c.Type == CommandType.Demolish)
+            {
+                int bid = c.Regiment;
+                if (bid < 0 || bid >= _buildingCount) return;
+                ref Building target = ref _buildings[bid];
+                if (!target.Alive || target.Team != c.Player || target.Kind == BuildingKind.Headquarters) return;
+                int buildCost = target.Kind == BuildingKind.Barracks ? Config.BarracksCost
+                    : target.Kind == BuildingKind.ArcheryRange ? Config.ArcheryRangeCost
+                    : target.Kind == BuildingKind.Stables ? Config.StablesCost
+                    : target.Kind == BuildingKind.Farm ? Config.FarmCost
+                    : 0;
+                int queueRefund = target.Queued * Config.SoldierCost
+                    + target.QueuedArchers * Config.SoldierCost
+                    + target.QueuedRiders * Config.RiderCost;
+                team.Gold += buildCost / 2 + queueRefund;
+                target.Alive = false;
+                target.Hp = 0;
+                target.BuildTicksLeft = 0;
+                target.Queued = 0;
+                target.QueuedArchers = 0;
+                target.QueuedRiders = 0;
+                target.AutoTrain = false;
+                target.Rally = -1;
+                target.Waypoint = false;
+                ForgetMusters(ref target);
+                return;
+            }
+
             // The rest are orders to one of the player's own barracks or archery ranges.
             int id = c.Regiment;
             if (id < 0 || id >= _buildingCount) return;

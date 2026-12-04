@@ -293,5 +293,35 @@ namespace Warhost.Tests
             TestData.Run(second, 1504);
             Assert.Equal(first.ComputeHash(), second.ComputeHash());
         }
+
+        [Fact]
+        public void GuardStance_PutsStandingUnitsIntoAttackMove_AndPursuesNearbyEnemies()
+        {
+            // Blue at x=200, red at x=228 (28m away — within pursueRange 40m, outside Hold's 2.5m).
+            Simulation sim = new Simulation(TestData.Config(), TestData.Duel(40, 200, 228));
+            int[] blue = SoldiersOf(sim, 0);
+            sim.Enqueue(Command.ToSoldiers(1, 0, 0, CommandType.Guard, blue, Fix.Zero, Fix.Zero));
+            TestData.Run(sim, 2);
+
+            Regiment reg = sim.Regiments[sim.RegimentOf[blue[0]]];
+            Assert.Equal(RegimentMode.AttackMove, reg.Mode);
+            Assert.True(reg.Pursuing || reg.EngagedCount > 0 || !reg.Arrived);
+            TestData.Run(sim, 400);
+            Assert.True(sim.AliveCount(1) < 40, "guarding units should engage nearby enemies");
+        }
+
+        [Fact]
+        public void AttackMove_DoesNotTurnAroundForEnemiesBehindIt()
+        {
+            // Blue at x=200, red 25m BEHIND blue at x=175. Blue attack-moves EAST to x=320.
+            Simulation sim = new Simulation(TestData.Config(), TestData.Duel(40, 200, 175));
+            int[] blue = SoldiersOf(sim, 0);
+            sim.Enqueue(Command.ToSoldiers(1, 0, 0, CommandType.AttackMove, blue, F(320), F(256)));
+            TestData.Run(sim, 200);
+
+            Regiment reg = sim.Regiments[sim.RegimentOf[blue[0]]];
+            Assert.False(reg.Pursuing, "attack-moving units should not turn around for an enemy behind them");
+            Assert.True(reg.CentroidX > F(210).Raw, "units should keep advancing east toward their goal");
+        }
     }
 }

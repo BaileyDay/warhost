@@ -251,6 +251,14 @@ namespace Warhost.Sim
             if (reg.Count == 0 || reg.EngagedCount > 0) return;
 
             long range = Config.PursueRange;
+            // While marching to a goal (not yet arrived and not already pursuing), only pursue
+            // enemies ahead of the march direction so attack-moving units never turn around
+            // backward for a stray enemy behind them. Once arrived (guard stance) or already
+            // pursuing, pursue in all directions.
+            bool marchingToGoal = !reg.Arrived && !reg.Pursuing;
+            long marchX = marchingToGoal ? (long)reg.GoalX - reg.CentroidX : 0;
+            long marchY = marchingToGoal ? (long)reg.GoalY - reg.CentroidY : 0;
+            bool forwardOnly = marchX != 0 || marchY != 0;
             int best = -1;
             long best2 = long.MaxValue;
             for (int b = 0; b < _regCount; b++)
@@ -262,6 +270,7 @@ namespace Warhost.Sim
                 if (Math2.Gap(reg.MinX, reg.MaxX, other.MinX, other.MaxX) > range) continue;
                 if (Math2.Gap(reg.MinY, reg.MaxY, other.MinY, other.MaxY) > range) continue;
                 long dx = (long)other.CentroidX - reg.CentroidX, dy = (long)other.CentroidY - reg.CentroidY;
+                if (forwardOnly && dx * marchX + dy * marchY <= 0) continue;
                 long d2 = dx * dx + dy * dy;
                 if (d2 >= best2) continue;
                 // Only what it can see: nothing on the far side of rock or woods.

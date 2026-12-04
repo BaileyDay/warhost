@@ -265,8 +265,7 @@ namespace Warhost.Sim
                             }
                             else
                             {
-                                int routeCell = (streams || reg.Arrived) ? reg.TargetCell : Map.CellIndexOf(crowdX, crowdY);
-                                if (_flow.Sample(_flow.Get(routeCell), px, py, out int routeX, out int routeY))
+                                if (_flow.Sample(_flow.Get(reg.TargetCell), px, py, out int routeX, out int routeY))
                                 {
                                     dirX = routeX;
                                     dirY = routeY;

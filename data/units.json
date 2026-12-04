@@ -47,18 +47,18 @@
     //      the battle. Weak alone (foot that reaches them wins easily), strong behind a line. ----
 
     // Human Archers: peasant levy bowmen with deliberate long-range volleys. The middle range.
-    { "name": "human_archer", "title": "Archers", "faction": "Humans", "health": 50, "attack": 16, "defense": 2, "cooldownTicks": 60, "speed": 2.0,
-      "range": 36.0 },
+    { "name": "human_archer", "title": "Archers", "faction": "Humans", "health": 45, "attack": 16, "defense": 2, "cooldownTicks": 78, "speed": 2.0,
+      "range": 32.0 },
 
     // Orc Spear-Throwers: heavy javelin skirmishers — tougher and harder-hitting, slower heavy throws.
     // Shortest range, one throw every five seconds, but a spear goes through armour: the answer to riders.
-    { "name": "orc_archer", "title": "Spear-throwers", "faction": "Orcs", "health": 65, "attack": 30, "defense": 1, "cooldownTicks": 100, "speed": 1.8,
-      "range": 26.0, "width": 1.15, "height": 1.08 },
+    { "name": "orc_archer", "title": "Spear-throwers", "faction": "Orcs", "health": 58, "attack": 30, "defense": 1, "cooldownTicks": 130, "speed": 1.8,
+      "range": 24.0, "width": 1.15, "height": 1.08 },
 
     // Elf Archers: agile woodland longbowmen — extreme range and quicker draw, but fragile in melee.
     // Light arrows: good against bare orcs, poor against human armour.
-    { "name": "elf_archer", "title": "Archers", "faction": "Elves", "health": 42, "attack": 13, "defense": 1, "cooldownTicks": 40, "speed": 2.3,
-      "range": 46.0, "width": 0.88, "height": 1.06 },
+    { "name": "elf_archer", "title": "Archers", "faction": "Elves", "health": 36, "attack": 13, "defense": 1, "cooldownTicks": 52, "speed": 2.3,
+      "range": 40.0, "width": 0.88, "height": 1.06 },
 
     // ---- riders: twice the price. Fast, and they ride down archers (two blows each); for the
     //      same gold they lose narrowly to foot, so they are not a better line. ----

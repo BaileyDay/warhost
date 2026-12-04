@@ -30,6 +30,7 @@ namespace Warhost.View
             Hint(orders, "Move", Mouse(MouseGlyph.Part.Right));
             Hint(orders, "Attack-move", Key("Ctrl"), Word("+"), Mouse(MouseGlyph.Part.Right));
             Hint(orders, "Hold", Key("H"));
+            Hint(orders, "Aggressive", Key("G"));
 
             // Three short rows, not two long ones: the town panel sits to the right of this.
             HBoxContainer groups = Row(rows);
@@ -46,6 +47,7 @@ namespace Warhost.View
             Hint(view, "Zoom", Mouse(MouseGlyph.Part.Wheel));
             // As in any strategy game: pick the building, then right-click where its soldiers should go.
             Hint(view, "Rally point", Mouse(MouseGlyph.Part.Left), Word("building"), Mouse(MouseGlyph.Part.Right));
+            Hint(view, "Demolish", Key("Del"));
             return panel;
         }
 

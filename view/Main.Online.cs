@@ -481,7 +481,7 @@ namespace Warhost.View
             switch (key)
             {
                 case Key.Space: case Key.Bracketleft: case Key.Bracketright:
-                case Key.R: case Key.G: case Key.F: case Key.K: case Key.Tab:
+                case Key.R: case Key.F: case Key.K: case Key.Tab:
                 case Key.F1: case Key.F2: case Key.F3: case Key.F4: case Key.F5: case Key.F6: case Key.F7: case Key.F8:
                 case Key.F10: case Key.F12:
                     return true;

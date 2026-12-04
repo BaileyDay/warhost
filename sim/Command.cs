@@ -54,6 +54,10 @@ namespace Warhost.Sim
         /// soldiers and buildings stay where they are.
         /// </summary>
         Resign = 12,
+        /// <summary>Tear down one of the player's own non-HQ buildings, freeing its plot and refunding 50% of its cost plus queued training gold. Regiment is the building id.</summary>
+        Demolish = 13,
+        /// <summary>Stand guard in place (aggressive stance): sets AttackMove at the current anchor so soldiers engage and pursue nearby enemies and return to their post.</summary>
+        Guard = 14,
     }
 
     /// <summary>
@@ -123,6 +127,28 @@ namespace Warhost.Sim
             c.Sequence = sequence;
             c.Type = CommandType.Hold;
             c.Regiment = (short)regiment;
+            return c;
+        }
+
+        public static Command Guard(int tick, byte player, int sequence, int regiment)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = CommandType.Guard;
+            c.Regiment = (short)regiment;
+            return c;
+        }
+
+        public static Command Demolish(int tick, byte player, int sequence, int building)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = CommandType.Demolish;
+            c.Regiment = (short)building;
             return c;
         }
 

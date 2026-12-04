@@ -1422,6 +1422,10 @@ namespace Warhost.View
                         break;
                     }
                     case Key.H: OrderHold(); break;
+                    case Key.Delete:
+                    case Key.Backspace:
+                        OrderDemolishBuildings();
+                        break;
                     case Key.L:
                     {
                         // The next look, for comparing them on the same battle. Not saved:
@@ -1439,7 +1443,10 @@ namespace Warhost.View
                         break;
                     case Key.Space: _paused = !_paused; break;
                     case Key.R: Restart(); break;
-                    case Key.G: StartGenerated(_generatePlayers); break;
+                    case Key.G:
+                        if (_pickedCount > 0) OrderGuard();
+                        else if (_showDebug && _net == null) StartGenerated(_generatePlayers);
+                        break;
                     case Key.Bracketleft: if (_speed > 1) _speed /= 2; break;
                     case Key.Bracketright: if (_speed < 8) _speed *= 2; break;
                     case Key.F1: LoadScenario(0); break;
@@ -1477,7 +1484,7 @@ namespace Warhost.View
         {
             switch (key)
             {
-                case Key.R: case Key.G: case Key.F: case Key.K: case Key.Tab:
+                case Key.R: case Key.F: case Key.K: case Key.Tab:
                 case Key.F1: case Key.F2: case Key.F3: case Key.F4: case Key.F5: case Key.F6: case Key.F7: case Key.F8:
                 case Key.F10: case Key.F12:
                     return true;
@@ -2314,6 +2321,38 @@ namespace Warhost.View
             if (_pickedCount == 0) return;
             Send(Command.ToSoldiers(0, 0, 0, CommandType.Hold, PickedSoldiers(), Fix.Zero, Fix.Zero));
             if (_playing == null) _battleAudio.PlayOrderHold();
+        }
+
+        private void OrderGuard()
+        {
+            if (_pickedCount == 0) return;
+            Send(Command.ToSoldiers(0, 0, 0, CommandType.Guard, PickedSoldiers(), Fix.Zero, Fix.Zero));
+            if (_playing == null) _battleAudio.PlayOrderAttack();
+            Notice("Aggressive stance: units will engage nearby enemies and return to post.");
+        }
+
+        private void OrderDemolishBuildings()
+        {
+            if (_playing != null || _pickedCount > 0 || _pickedBuildings.Count == 0) return;
+            var buildings = _sim.Buildings;
+            int demolished = 0;
+            bool hadHq = false;
+            foreach (int id in _pickedBuildings)
+            {
+                if (id < 0 || id >= buildings.Length || !buildings[id].Alive || buildings[id].Team != _activeTeam) continue;
+                if (buildings[id].Kind == BuildingKind.Headquarters) { hadHq = true; continue; }
+                Send(Command.Demolish(0, 0, 0, id));
+                demolished++;
+            }
+            if (demolished > 0)
+            {
+                _pickedBuildings.Clear();
+                Notice(demolished == 1 ? "Building demolished (50% gold refunded)." : demolished + " buildings demolished (50% gold refunded).");
+            }
+            else if (hadHq)
+            {
+                Notice("Your headquarters cannot be demolished.");
+            }
         }
     }
 }

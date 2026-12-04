@@ -416,7 +416,7 @@ namespace Warhost.Sim
             // Only a real side gives orders. Without this a command naming the goblins'
             // team as its player would pass the "your own regiment" check below.
             if (c.Player >= TeamCount) return;
-            if (c.Type >= CommandType.Build)
+            if (c.Type >= CommandType.Build && c.Type != CommandType.Guard)
             {
                 ApplyEconomyCommand(ref c);
                 return;
@@ -425,7 +425,8 @@ namespace Warhost.Sim
             {
                 // An order to soldiers picked by hand: gather them into one group first,
                 // then the order is an ordinary one to that group.
-                if (c.Type != CommandType.Move && c.Type != CommandType.AttackMove && c.Type != CommandType.Hold) return;
+                if (c.Type != CommandType.Move && c.Type != CommandType.AttackMove
+                    && c.Type != CommandType.Hold && c.Type != CommandType.Guard) return;
                 int group = Regroup(c.Player, c.Soldiers);
                 if (group < 0) return;
                 c.Regiment = (short)group;
@@ -465,6 +466,19 @@ namespace Warhost.Sim
                     reg.WayCount = 0;
                     reg.WayIndex = 0;
                     reg.Mode = RegimentMode.Hold;
+                    break;
+                case CommandType.Guard:
+                    reg.QueueCount = 0;
+                    reg.TargetX = reg.AnchorX;
+                    reg.TargetY = reg.AnchorY;
+                    reg.TargetCell = Map.CellIndexOf(reg.AnchorX, reg.AnchorY);
+                    reg.GoalX = reg.AnchorX;
+                    reg.GoalY = reg.AnchorY;
+                    reg.Pursuing = false;
+                    reg.Arrived = true;
+                    reg.WayCount = 0;
+                    reg.WayIndex = 0;
+                    reg.Mode = RegimentMode.AttackMove;
                     break;
                 case CommandType.SetFormation:
                     if (c.Formation != reg.Formation)

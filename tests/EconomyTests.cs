@@ -766,5 +766,37 @@ namespace Warhost.Tests
             FormationLayout.Dimensions(Formation.Wide, 1000, 4, 8, out columns, out rows);
             Assert.True(rows >= 7 && columns <= 150, columns + " x " + rows);
         }
+
+        [Fact]
+        public void Demolish_FreesPlot_RefundsHalfBuildAndFullQueue_AndRefusesHq()
+        {
+            Simulation sim = new Simulation(TestData.Config(), TestData.Scenario("war"));
+            int hq = -1, barracks = -1;
+            for (int id = 0; id < sim.Buildings.Length; id++)
+            {
+                if (sim.Buildings[id].Team != 0) continue;
+                if (sim.Buildings[id].Kind == BuildingKind.Headquarters) hq = id;
+                if (sim.Buildings[id].Kind == BuildingKind.Barracks) barracks = id;
+            }
+            Assert.True(hq >= 0 && barracks >= 0);
+
+            // Queue 10 soldiers (50 gold), then demolish the barracks and try to demolish HQ.
+            int freeBefore = sim.FreePlots(0);
+            sim.Enqueue(Command.ToBarracks(1, 0, 0, CommandType.Train, barracks, 10));
+            TestData.Run(sim, 2);
+            int goldAfterTrain = sim.Gold(0);
+            int queued = sim.Buildings[barracks].Queued;
+            Assert.True(queued > 0);
+
+            sim.Enqueue(Command.Demolish(sim.CurrentTick + 1, 0, 1, barracks));
+            sim.Enqueue(Command.Demolish(sim.CurrentTick + 1, 0, 2, hq));
+            TestData.Run(sim, 2);
+
+            Assert.False(sim.Buildings[barracks].Alive);
+            Assert.True(sim.Buildings[hq].Alive, "HQ must never be demolished");
+            Assert.Equal(freeBefore + 1, sim.FreePlots(0));
+            int expectedRefund = sim.Config.BarracksCost / 2 + queued * sim.Config.SoldierCost;
+            Assert.Equal(goldAfterTrain + expectedRefund, sim.Gold(0));
+        }
     }
 }
