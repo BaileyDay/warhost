@@ -138,6 +138,7 @@ namespace Warhost.Sim
         public int StablesHealth;
         public int StablesCost;
         public int StablesBuildTicks;
+        public int StablesSpawnTicks;
         public int RiderCost;
         public int CaptureRadius;
         public int CaptureThreshold;

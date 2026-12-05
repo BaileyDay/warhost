@@ -92,6 +92,7 @@ namespace Warhost.Sim
                 c.StablesHealth = root.TryGetProperty("stablesHealth", out _) ? Int(root, "stablesHealth") : c.BarracksHealth;
                 c.StablesCost = root.TryGetProperty("stablesCost", out _) ? Int(root, "stablesCost") : 500;
                 c.StablesBuildTicks = root.TryGetProperty("stablesBuildTicks", out _) ? Int(root, "stablesBuildTicks") : c.BarracksBuildTicks;
+                c.StablesSpawnTicks = root.TryGetProperty("stablesSpawnTicks", out _) ? Int(root, "stablesSpawnTicks") : c.BarracksSpawnTicks;
                 c.RiderCost = root.TryGetProperty("riderCost", out _) ? Int(root, "riderCost") : c.SoldierCost * 2;
                 c.CaptureRadius = Number(root, "captureRadius").Raw;
                 c.CaptureThreshold = Int(root, "captureThreshold");

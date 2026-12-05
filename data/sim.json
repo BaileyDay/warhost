@@ -89,6 +89,7 @@
   // Stables train mounted cavalry riders (horses, wargs, griffins) — faster and tougher, at higher cost.
   "stablesCost": 500,
   "stablesBuildTicks": 450,
+  "stablesSpawnTicks": 9,
   "riderCost": 10,
 
   // ---- taking mines ----

@@ -191,7 +191,7 @@ namespace Warhost.Sim
                 {
                     if (_sortedTeam[k] == myTeam) continue;
                     long dx = _sortedX[k] - px, dy = _sortedY[k] - py;
-                    if (dx * dx + dy * dy <= range2)
+                    if (dx * dx + dy * dy <= range2 && Map.SegmentClear(px, py, _sortedX[k], _sortedY[k]))
                     {
                         candidates[count++] = _sortedIndex[k];
                         pickedInCell++;

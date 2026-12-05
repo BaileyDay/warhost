@@ -41,6 +41,7 @@ namespace Warhost.Sim
                 reg.MaxX = int.MinValue;
                 reg.MaxY = int.MinValue;
                 reg.MayEngage = false;
+                reg.MaxRange = 0;
             }
 
             for (int i = 0; i < _highWater; i++)
@@ -61,6 +62,8 @@ namespace Warhost.Sim
                 if (x > reg.MaxX) reg.MaxX = x;
                 if (y < reg.MinY) reg.MinY = y;
                 if (y > reg.MaxY) reg.MaxY = y;
+                int ur = Config.Units[_unitType[i]].Range;
+                if (ur > reg.MaxRange) reg.MaxRange = ur;
             }
 
             for (int r = 0; r < _regCount; r++)
@@ -101,7 +104,11 @@ namespace Warhost.Sim
                 ref Regiment ra = ref _regs[a];
                 if (!ra.Alive) continue;
                 int range = ChaseRange(ra.Mode);
-                if (range > 0) range += margin;
+                if (range > 0)
+                {
+                    if (ra.MaxRange > range) range = ra.MaxRange;
+                    range += margin;
+                }
 
                 for (int b = 0; b < _regCount; b++)
                 {

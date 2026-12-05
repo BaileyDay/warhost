@@ -301,7 +301,7 @@ namespace Warhost.Sim
                             ? (range > 0 ? range : separation)
                             : goalKind == GoalBuilding
                                 ? (range > 0 ? range : cfg.SoldierRadius)
-                                : focusStop;
+                                : (range > 0 ? range : focusStop);
                         int room = goalDist - stop;
                         if (room > 0) want = room < speed ? room : speed;
                     }

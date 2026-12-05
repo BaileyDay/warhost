@@ -86,6 +86,8 @@ namespace Warhost.Sim
         public int MinX, MinY, MaxX, MaxY;
         /// <summary>An enemy regiment is close enough that soldiers should look for targets.</summary>
         public bool MayEngage;
+        /// <summary>Longest attack range among living soldiers in this regiment (0 for pure melee). Raw Fix.</summary>
+        public int MaxRange;
 
         // ---- scratch accumulators -------------------------------------------------------
         internal long SumX, SumY;

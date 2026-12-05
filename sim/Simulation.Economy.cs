@@ -880,7 +880,7 @@ namespace Warhost.Sim
             if (archer) b.QueuedArchers--;
             else if (rider) b.QueuedRiders--;
             else b.Queued--;
-            b.SpawnCooldown = Config.BarracksSpawnTicks;
+            b.SpawnCooldown = rider ? Config.StablesSpawnTicks : Config.BarracksSpawnTicks;
         }
 
         /// <summary>

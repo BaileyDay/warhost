@@ -323,5 +323,19 @@ namespace Warhost.Tests
             Assert.False(reg.Pursuing, "attack-moving units should not turn around for an enemy behind them");
             Assert.True(reg.CentroidX > F(210).Raw, "units should keep advancing east toward their goal");
         }
+
+        [Fact]
+        public void HoldingArchers_EngageEnemiesAtFullBowRange()
+        {
+            // Human archers (range 32m) on Hold at x=200; enemy foot on Hold 25m away at x=225.
+            // Previously MayEngage only checked HoldEngageRange + 2m (4.5m), leaving Hold archers blind.
+            ScenarioDef s = TestData.Duel(30, 200, 225);
+            s.Regiments[0].Unit = "human_archer";
+            s.Regiments[0].Mode = RegimentMode.Hold;
+            s.Regiments[1].Mode = RegimentMode.Hold;
+            Simulation sim = new Simulation(TestData.Config(), s);
+            TestData.Run(sim, 800);
+            Assert.True(sim.AliveCount(1) < 30, "holding archers should shoot enemies at 25m range");
+        }
     }
 }
