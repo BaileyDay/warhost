@@ -798,5 +798,74 @@ namespace Warhost.Tests
             int expectedRefund = sim.Config.BarracksCost / 2 + queued * sim.Config.SoldierCost;
             Assert.Equal(goldAfterTrain + expectedRefund, sim.Gold(0));
         }
+
+        [Fact]
+        public void BarracksTier2Upgrade_UnlocksHumanGuards()
+        {
+            SimConfig config = TestData.Config();
+            Simulation sim = new Simulation(config, TwoTowns(gold: 1000));
+            int barracks = FirstBarracks(sim, 0);
+            int guardUnit = config.FindGuardFor(sim.TeamInfo(0).UnitType);
+            Assert.True(guardUnit >= 0);
+
+            // Cannot train guards before upgrading.
+            sim.Enqueue(Command.ToBarracks(1, 0, 0, CommandType.TrainGuards, barracks, 5));
+            TestData.Run(sim, 2);
+            Assert.Equal(0, sim.Buildings[barracks].QueuedGuards);
+
+            // Upgrade barracks to Tier 2.
+            sim.Enqueue(Command.UpgradeBarracks(sim.CurrentTick + 1, 0, 1, barracks));
+            TestData.Run(sim, config.BarracksTier2BuildTicks + 5);
+            Assert.Equal(2, sim.Buildings[barracks].Tier);
+
+            // Now train 5 Footsoldiers (each costs GuardCost and eats 2 food).
+            int foodBefore = sim.FoodUsed(0);
+            sim.Enqueue(Command.ToBarracks(sim.CurrentTick + 1, 0, 2, CommandType.TrainGuards, barracks, 5));
+            TestData.Run(sim, 5 * config.GuardSpawnTicks + 10);
+
+            int guards = 0;
+            for (int i = 0; i < sim.HighWater; i++)
+            {
+                if (sim.Alive[i] && sim.Team[i] == 0 && sim.UnitType[i] == guardUnit) guards++;
+            }
+            Assert.Equal(5, guards);
+            Assert.Equal(foodBefore + 5 * config.Units[guardUnit].Food, sim.FoodUsed(0));
+        }
+
+        [Fact]
+        public void FarmUpgrade_StacksFoodUpToThreeTimes()
+        {
+            SimConfig config = TestData.Config();
+            Simulation sim = new Simulation(config, TwoTowns(gold: 2000));
+            int capStart = sim.FoodCap(0);
+
+            // Build a farm.
+            sim.Enqueue(Command.Build(1, 0, 0, BuildingKind.Farm));
+            TestData.Run(sim, config.FarmBuildTicks + 5);
+            int farm = -1;
+            for (int id = 0; id < sim.Buildings.Length; id++)
+            {
+                if (sim.Buildings[id].Alive && sim.Buildings[id].Team == 0 && sim.Buildings[id].Kind == BuildingKind.Farm) { farm = id; break; }
+            }
+            Assert.True(farm >= 0);
+            Assert.Equal(capStart + config.FarmFood, sim.FoodCap(0));
+
+            // Upgrade it 3 times (Tier 1 -> 2 -> 3 -> 4).
+            for (int u = 1; u <= config.FarmMaxUpgrades; u++)
+            {
+                sim.Enqueue(Command.UpgradeBarracks(sim.CurrentTick + 1, 0, u, farm));
+                TestData.Run(sim, config.FarmUpgradeBuildTicks + 5);
+                Assert.Equal(1 + u, sim.Buildings[farm].Tier);
+                Assert.Equal(capStart + config.FarmFood + u * config.FarmUpgradeFood, sim.FoodCap(0));
+            }
+
+            // A 4th upgrade must be ignored (no gold taken, tier stays at 1 + FarmMaxUpgrades).
+            int goldBeforeExtra = sim.Gold(0);
+            sim.Enqueue(Command.UpgradeBarracks(sim.CurrentTick + 1, 0, 99, farm));
+            TestData.Run(sim, 2);
+            Assert.Equal(1 + config.FarmMaxUpgrades, sim.Buildings[farm].Tier);
+            Assert.Equal(0, sim.Buildings[farm].UpgradeTicksLeft);
+            Assert.True(sim.Gold(0) >= goldBeforeExtra);
+        }
     }
 }

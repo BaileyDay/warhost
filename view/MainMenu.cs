@@ -54,6 +54,21 @@ namespace Warhost.View
             _root.AddChild(centre);
             _centre = centre;
 
+            string ver = ProjectSettings.GetSetting("application/config/version", "0.2.0").AsString();
+            Label versionLabel = new Label
+            {
+                Text = "v" + ver,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            versionLabel.AddThemeFontSizeOverride("font_size", 12);
+            versionLabel.AddThemeColorOverride("font_color", StoneTheme.TextMuted.Lightened(0.25f));
+            versionLabel.AddThemeColorOverride("font_outline_color", new Color(0.05f, 0.04f, 0.03f, 0.85f));
+            versionLabel.AddThemeConstantOverride("outline_size", 3);
+            versionLabel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 10);
+            versionLabel.GrowHorizontal = Control.GrowDirection.Begin;
+            versionLabel.GrowVertical = Control.GrowDirection.Begin;
+            _root.AddChild(versionLabel);
+
             VBoxContainer stack = new VBoxContainer();
             stack.AddThemeConstantOverride("separation", 10);
             centre.AddChild(stack);

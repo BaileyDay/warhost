@@ -79,8 +79,10 @@ namespace Warhost.View
         private Control _resourceRow = null!;
         private Control _bannerPanel = null!;
         private Label _banner = null!, _bannerNote = null!;
-        private ActionButton _buildButton = null!, _buildRangeButton = null!, _buildStablesButton = null!, _buildFarmButton = null!;
-        private ActionButton _trainButton = null!, _trainArchersButton = null!, _trainRidersButton = null!, _autoButton = null!;
+        private Label _townHeading = null!;
+        private HBoxContainer _buildRow = null!, _buildingRow = null!;
+        private ActionButton _buildButton = null!, _upgradeBarracksButton = null!, _upgradeFarmButton = null!, _buildRangeButton = null!, _buildStablesButton = null!, _buildFarmButton = null!;
+        private ActionButton _trainButton = null!, _trainGuardsButton = null!, _trainArchersButton = null!, _trainRidersButton = null!, _autoButton = null!, _demolishButton = null!;
         /// <summary>
         /// Buildings the player has clicked on, as in any strategy game: a right-click on the
         /// ground then sets their rally point. View only, like the soldiers that are picked.
@@ -1466,10 +1468,12 @@ namespace Warhost.View
                             ? "FLUID (soldiers flow inside an outline)" : "SLOTS (every soldier has an exact place)") + ". Press F to switch back.");
                         break;
                     case Key.B: OrderBuildBarracks(); break;
+                    case Key.X: OrderUpgradeBarracks(); break;
                     case Key.N: OrderBuildArcheryRange(); break;
                     case Key.M: OrderBuildStables(); break;
                     case Key.C: OrderBuildFarm(); break;
                     case Key.T: OrderTrain(); break;
+                    case Key.I: OrderTrainGuards(); break;
                     case Key.Y: OrderTrainArchers(); break;
                     case Key.U: OrderTrainRiders(); break;
                     case Key.V: OrderToggleAutoTrain(); break;
@@ -1618,40 +1622,35 @@ namespace Warhost.View
             column.AddThemeConstantOverride("separation", 4);
             _townPanel.AddChild(column);
 
-            Label heading = new Label { Text = "Town", HorizontalAlignment = HorizontalAlignment.Center };
-            heading.AddThemeFontSizeOverride("font_size", 12);
-            heading.AddThemeColorOverride("font_color", StoneTheme.TextGold);
-            column.AddChild(heading);
+            _townHeading = new Label { Text = "Town", HorizontalAlignment = HorizontalAlignment.Center };
+            _townHeading.AddThemeFontSizeOverride("font_size", 12);
+            _townHeading.AddThemeColorOverride("font_color", StoneTheme.TextGold);
+            column.AddChild(_townHeading);
 
-            // A command card, as strategy games have them: small square buttons with a
-            // picture, the key on one corner and the price underneath (see ActionButton).
-            // The owner asked for it after buttons that spelled everything out in words
-            // grew to fill the lower third of the screen. Each column is one kind of
-            // soldier: the top square trains it, the square under that builds the place
-            // that trains it. What a square does is said in the line at the bottom while
-            // the pointer is on it.
-            //
-            // Every square is the same stone (the owner: "why are soldiers blue and others
-            // brown?"). The one colour is green, which means "this is on" and nothing else:
-            // a playtester was thrown by a train button that was always green.
-            GridContainer actions = new GridContainer { Columns = 5 };
-            actions.AddThemeConstantOverride("h_separation", 5);
-            actions.AddThemeConstantOverride("v_separation", 3);
-            column.AddChild(actions);
+            // Classic AoE-style contextual command card: when nothing (or HQ) is selected,
+            // show the 4 Build buttons; when a building is clicked, switch to that building's
+            // own actions (train, upgrade, auto-train, demolish).
+            _buildRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            _buildRow.AddThemeConstantOverride("separation", 5);
+            column.AddChild(_buildRow);
 
-            TownRow(actions, "Train");
-            _trainButton = TownAction(actions, "T", "Icon_ItemIcon_Sword_A.png", OrderTrain, StoneTheme.ButtonTint.Stone, confirm: true);
-            _trainArchersButton = TownAction(actions, "Y", "Icon_ItemIcon_Arrow.png", OrderTrainArchers, StoneTheme.ButtonTint.Stone, confirm: true);
-            _trainRidersButton = TownAction(actions, "U", "Icon_PictoIcon_Helmet.png", OrderTrainRiders, StoneTheme.ButtonTint.Stone, confirm: true);
-            _autoButton = TownAction(actions, "V", "Icon_PictoIcon_Reload.png", OrderToggleAutoTrain, StoneTheme.ButtonTint.Stone, confirm: false);
+            _buildButton = TownAction(_buildRow, "B", "Icon_PictoIcon_Tent.png", OrderBuildBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
+            _buildRangeButton = TownAction(_buildRow, "N", "Icon_ItemIcon_Target.png", OrderBuildArcheryRange, StoneTheme.ButtonTint.Stone, confirm: true);
+            _buildStablesButton = TownAction(_buildRow, "M", "Icon_ItemIcon_Horseshoes.png", OrderBuildStables, StoneTheme.ButtonTint.Stone, confirm: true);
+            _buildFarmButton = TownAction(_buildRow, "C", "Icon_PictoIcon_Eat.png", OrderBuildFarm, StoneTheme.ButtonTint.Stone, confirm: true);
 
-            TownRow(actions, "Build");
-            _buildButton = TownAction(actions, "B", "Icon_PictoIcon_Tent.png", OrderBuildBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
-            _buildRangeButton = TownAction(actions, "N", "Icon_ItemIcon_Target.png", OrderBuildArcheryRange, StoneTheme.ButtonTint.Stone, confirm: true);
-            _buildStablesButton = TownAction(actions, "M", "Icon_ItemIcon_Horseshoes.png", OrderBuildStables, StoneTheme.ButtonTint.Stone, confirm: true);
-            // The fourth column is not a kind of soldier: a farm trains nobody, it feeds them.
-            // The same picture as the food on the top row, so the one is seen to raise the other.
-            _buildFarmButton = TownAction(actions, "C", "Icon_PictoIcon_Eat.png", OrderBuildFarm, StoneTheme.ButtonTint.Stone, confirm: true);
+            _buildingRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, Visible = false };
+            _buildingRow.AddThemeConstantOverride("separation", 5);
+            column.AddChild(_buildingRow);
+
+            _trainButton = TownAction(_buildingRow, "T", "Icon_ItemIcon_Sword_A.png", OrderTrain, StoneTheme.ButtonTint.Stone, confirm: true);
+            _trainGuardsButton = TownAction(_buildingRow, "I", "Icon_ItemIcon_Shield_A.png", OrderTrainGuards, StoneTheme.ButtonTint.Stone, confirm: true);
+            _upgradeBarracksButton = TownAction(_buildingRow, "X", "Icon_PictoIcon_Crown.png", OrderUpgradeBarracks, StoneTheme.ButtonTint.Stone, confirm: true);
+            _upgradeFarmButton = TownAction(_buildingRow, "X", "Icon_PictoIcon_Eat.png", OrderUpgradeFarm, StoneTheme.ButtonTint.Stone, confirm: true);
+            _trainArchersButton = TownAction(_buildingRow, "Y", "Icon_ItemIcon_Arrow.png", OrderTrainArchers, StoneTheme.ButtonTint.Stone, confirm: true);
+            _trainRidersButton = TownAction(_buildingRow, "U", "Icon_PictoIcon_Helmet.png", OrderTrainRiders, StoneTheme.ButtonTint.Stone, confirm: true);
+            _autoButton = TownAction(_buildingRow, "V", "Icon_PictoIcon_Reload.png", OrderToggleAutoTrain, StoneTheme.ButtonTint.Stone, confirm: false, showCost: false);
+            _demolishButton = TownAction(_buildingRow, "Del", "Icon_PictoIcon_Delete.png", OrderDemolishBuildings, StoneTheme.ButtonTint.Stone, confirm: true, showCost: false);
 
             // One line, two rows deep, that says what the square under the pointer does,
             // or else what is going on or what to do next. Its size is fixed, so the card
@@ -1663,7 +1662,7 @@ namespace Warhost.View
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
                 ClipText = true,
                 MaxLinesVisible = 2,
-                CustomMinimumSize = new Vector2(0, 33),
+                CustomMinimumSize = new Vector2(220, 33),
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
             _townHint.AddThemeFontSizeOverride("font_size", StoneTheme.FontSmall);
@@ -1857,79 +1856,162 @@ namespace Warhost.View
             _queueLabel.Text = town.Queued > 0 ? town.Queued + " queued" : "";
 
             bool canAct = !_sim.IsDefeated(team) && _sim.Winner < 0 && _playing == null;
-            string noSoldiers = WhyNoTraining(team, town, BuildingKind.Barracks, gold);
-            string noArchers = WhyNoTraining(team, town, BuildingKind.ArcheryRange, gold);
-            string noRiders = WhyNoTraining(team, town, BuildingKind.Stables, gold);
-            string noBarracks = WhyNoBuilding(team, gold, BuildingKind.Barracks);
-            string noRange = WhyNoBuilding(team, gold, BuildingKind.ArcheryRange);
-            string noStables = WhyNoBuilding(team, gold, BuildingKind.Stables);
-            string noFarm = WhyNoBuilding(team, gold, BuildingKind.Farm);
+            TownTally picked = TallyPicked(team);
+            bool buildingMode = _pickedCount == 0 && picked.Total > 0 && picked.Total > picked.Hq;
 
-            // The train buttons say what a press will really get: a full batch, or as many
-            // as there is gold and food for (the sim trains what can be paid for and fed, and no more).
             int unit = _sim.TeamInfo(team).UnitType;
-            int batch = TrainCount(team, BuildingKind.Barracks, gold, _config.SoldierCost);
-            int archerBatch = TrainCount(team, BuildingKind.ArcheryRange, gold, _config.SoldierCost);
-            int riderBatch = TrainCount(team, BuildingKind.Stables, gold, _config.RiderCost);
             string soldiers = _config.Units[unit].Title;
             string archers = _config.Units[_config.FindArcherFor(unit)].Title;
             string riders = _config.Units[_config.FindRiderFor(unit)].Title;
-            string each = "Each costs " + _config.SoldierCost + " gold. They come out one at a time and form up outside the town.";
-            string eachRider = "Each costs " + _config.RiderCost + " gold and eats for two. Fast, tough mounted shock troops.";
             if (unit != _townButtonsFor)
             {
                 _townButtonsFor = unit;
                 FixTownButtonWidths(soldiers, archers, riders);
             }
-            _trainButton.Say("Train " + batch + " " + soldiers, batch * _config.SoldierCost);
-            _trainButton.Allow(canAct && noSoldiers.Length == 0, noSoldiers.Length > 0 ? noSoldiers
-                : "Train " + batch + " " + soldiers + " at your barracks. They fight hand to hand. " + each);
-            _trainArchersButton.Say("Train " + archerBatch + " " + archers, archerBatch * _config.SoldierCost);
-            _trainArchersButton.Allow(canAct && noArchers.Length == 0, noArchers.Length > 0 ? noArchers
-                : "Train " + archerBatch + " " + archers + " at your archery range. They fight from a distance. " + each);
-            _trainRidersButton.Say("Train " + riderBatch + " " + riders, riderBatch * _config.RiderCost);
-            _trainRidersButton.Allow(canAct && noRiders.Length == 0, noRiders.Length > 0 ? noRiders
-                : "Train " + riderBatch + " " + riders + " at your stables. " + eachRider);
 
-            ShowTraining(_trainButton, town.Barracks, town.BarracksWorking, town.QueuedSoldiers, town.Auto);
-            ShowTraining(_trainArchersButton, town.Ranges, town.RangesWorking, town.QueuedArchers, town.Auto);
-            ShowTraining(_trainRidersButton, town.Stables, town.StablesWorking, town.QueuedRiders, town.Auto);
+            _buildRow.Visible = !buildingMode;
+            _buildingRow.Visible = buildingMode;
 
-            _autoButton.Say("Keep training: " + (town.Auto ? "on" : "off"));
-            _autoButton.Allow(canAct && town.Standing > 0, town.Standing == 0 ? "Build a barracks, archery range, or stables first."
-                : town.Auto ? "On: every training building trains whenever there is gold. Press to stop."
-                : "Off. Switch it on and every barracks, archery range, and stables trains whenever there is gold.");
-            if (town.Auto != _autoButtonStyledOn)
-            {
-                _autoButtonStyledOn = town.Auto;
-                _autoButton.SetTint(town.Auto ? StoneTheme.ButtonTint.Green : StoneTheme.ButtonTint.Stone);
-            }
-
-            _buildButton.Say("Build a barracks", _config.BarracksCost);
-            _buildButton.Allow(canAct && noBarracks.Length == 0, noBarracks.Length > 0 ? noBarracks
-                : "Build a barracks on the next free plot in your town. " + soldiers + " are trained there. More barracks train them faster.");
-            _buildRangeButton.Say("Build an archery range", _config.ArcheryRangeCost);
-            _buildRangeButton.Allow(canAct && noRange.Length == 0, noRange.Length > 0 ? noRange
-                : "Build an archery range on the next free plot in your town. " + archers + " are trained there, and nowhere else.");
-            _buildStablesButton.Say("Build a stables", _config.StablesCost);
-            _buildStablesButton.Allow(canAct && noStables.Length == 0, noStables.Length > 0 ? noStables
-                : "Build stables on the next free plot in your town. " + riders + " are trained there, and nowhere else.");
-            _buildFarmButton.Say("Build a farm", _config.FarmCost);
-            _buildFarmButton.Allow(canAct && noFarm.Length == 0, noFarm.Length > 0 ? noFarm
-                : "Build a farm on the next free plot in your town. It feeds " + _config.FarmFood + " more soldiers, so you can keep a bigger army.");
-
-            // The line under the buttons: what is stopping you, or else what is happening.
             string hint;
             bool warn = false;
-            if (!canAct) hint = _playing != null ? "Watching a replay." : "";
-            else if (_pickedBuildings.Count > 0 && _pickedCount == 0) hint = "Right-click the ground to set its rally point.";
-            else if (town.Standing == 0) { hint = "Build a barracks first: soldiers are trained there."; warn = true; }
-            else if (town.Working == 0) { hint = "Being built. You can train when it is finished."; warn = true; }
-            else if (gold < _config.SoldierCost && town.Queued == 0) { hint = "Not enough gold to train."; warn = true; }
-            else if (foodShort) { hint = "Your army is as big as you can feed. Build a farm."; warn = true; }
-            else if (town.Queued > 0) hint = "Training " + town.Queued + ". They gather outside their building.";
-            else if (town.Auto) hint = "Training as gold comes in.";
-            else hint = "Click a building, then right-click the ground, to set its rally point.";
+
+            if (!buildingMode)
+            {
+                _townHeading.Text = _pickedCount == 0 && picked.Hq > 0 ? "Headquarters" : "Town";
+
+                string noBarracks = WhyNoBuilding(team, gold, BuildingKind.Barracks);
+                string noRange = WhyNoBuilding(team, gold, BuildingKind.ArcheryRange);
+                string noStables = WhyNoBuilding(team, gold, BuildingKind.Stables);
+                string noFarm = WhyNoBuilding(team, gold, BuildingKind.Farm);
+
+                _buildButton.Say("Build a barracks", _config.BarracksCost);
+                _buildButton.Allow(canAct && noBarracks.Length == 0, noBarracks.Length > 0 ? noBarracks
+                    : "Build a barracks on the next free plot in your town. " + soldiers + " are trained there. More barracks train them faster.");
+                _buildRangeButton.Say("Build an archery range", _config.ArcheryRangeCost);
+                _buildRangeButton.Allow(canAct && noRange.Length == 0, noRange.Length > 0 ? noRange
+                    : "Build an archery range on the next free plot in your town. " + archers + " are trained there, and nowhere else.");
+                _buildStablesButton.Say("Build a stables", _config.StablesCost);
+                _buildStablesButton.Allow(canAct && noStables.Length == 0, noStables.Length > 0 ? noStables
+                    : "Build stables on the next free plot in your town. " + riders + " are trained there, and nowhere else.");
+                _buildFarmButton.Say("Build a farm", _config.FarmCost);
+                _buildFarmButton.Allow(canAct && noFarm.Length == 0, noFarm.Length > 0 ? noFarm
+                    : "Build a farm on the next free plot in your town. It feeds " + _config.FarmFood + " more soldiers, so you can keep a bigger army.");
+
+                if (!canAct) hint = _playing != null ? "Watching a replay." : "";
+                else if (town.Standing == 0) { hint = "Build a barracks first, then click it to train soldiers."; warn = true; }
+                else if (town.Working == 0) { hint = "Being built. Click it when finished to train."; warn = true; }
+                else if (foodShort) { hint = "Your army is as big as you can feed. Build a farm."; warn = true; }
+                else if (town.Queued > 0) hint = "Training " + town.Queued + ". Click a building to manage it.";
+                else if (town.Auto) hint = "Training as gold comes in. Click a building to manage it.";
+                else hint = "Click a building to train or upgrade. Double-click to select all.";
+            }
+            else
+            {
+                _townHeading.Text = DescribePickedBuildings(picked);
+
+                string each = "Each costs " + _config.SoldierCost + " gold. They come out one at a time and form up outside the building.";
+                string eachRider = "Each costs " + _config.RiderCost + " gold and eats for two. Fast, tough mounted shock troops.";
+
+                int batch = TrainCount(team, BuildingKind.Barracks, gold, _config.SoldierCost);
+                int archerBatch = TrainCount(team, BuildingKind.ArcheryRange, gold, _config.SoldierCost);
+                int riderBatch = TrainCount(team, BuildingKind.Stables, gold, _config.RiderCost);
+
+                _trainButton.Visible = picked.Barracks > 0;
+                if (_trainButton.Visible)
+                {
+                    string noSoldiers = WhyNoTraining(team, picked, BuildingKind.Barracks, gold);
+                    _trainButton.Say("Train " + batch + " " + soldiers, batch * _config.SoldierCost);
+                    _trainButton.Allow(canAct && noSoldiers.Length == 0, noSoldiers.Length > 0 ? noSoldiers
+                        : "Train " + batch + " " + soldiers + " here. They fight hand to hand. " + each);
+                    ShowTraining(_trainButton, picked.Barracks, picked.BarracksWorking, picked.QueuedSoldiers, picked.Auto);
+                }
+
+                int guardUnit = _config.FindGuardFor(unit);
+                bool hasGuards = guardUnit >= 0;
+                _trainGuardsButton.Visible = hasGuards && picked.BarracksT2 > 0;
+                _upgradeBarracksButton.Visible = hasGuards && (picked.Barracks - picked.BarracksT2) > 0;
+                if (hasGuards)
+                {
+                    string guards = _config.Units[guardUnit].Title;
+                    if (_trainGuardsButton.Visible)
+                    {
+                        int guardFood = _config.Units[guardUnit].Food;
+                        int guardAfford = _config.GuardCost > 0 ? gold / _config.GuardCost : TrainBatch;
+                        int guardFed = guardFood > 0 ? _sim.FoodFree(team) / guardFood : TrainBatch;
+                        int guardBatch = guardAfford < guardFed ? guardAfford : guardFed;
+                        guardBatch = guardBatch >= 1 && guardBatch < TrainBatch ? guardBatch : TrainBatch;
+                        string noGuards = WhyNoGuards(team, picked, gold);
+                        _trainGuardsButton.Say("Train " + guardBatch + " " + guards, guardBatch * _config.GuardCost);
+                        _trainGuardsButton.Allow(canAct && noGuards.Length == 0, noGuards.Length > 0 ? noGuards
+                            : "Train " + guardBatch + " " + guards + " here. Heavy Tier 2 frontline soldiers. Each costs " + _config.GuardCost + " gold and eats for " + guardFood + ".");
+                        ShowTraining(_trainGuardsButton, picked.BarracksT2, picked.BarracksT2, picked.QueuedGuards, picked.Auto);
+                    }
+                    if (_upgradeBarracksButton.Visible)
+                    {
+                        string noUpgrade = WhyNoUpgradeBarracks(team, picked, gold);
+                        _upgradeBarracksButton.Say("Upgrade to Tier 2", _config.BarracksTier2Cost);
+                        _upgradeBarracksButton.Allow(canAct && noUpgrade.Length == 0, noUpgrade.Length > 0 ? noUpgrade
+                            : "Upgrade this barracks to Tier 2 to unlock " + guards + " and +10,000 barracks health.");
+                    }
+                }
+
+                _trainArchersButton.Visible = picked.Ranges > 0;
+                if (_trainArchersButton.Visible)
+                {
+                    string noArchers = WhyNoTraining(team, picked, BuildingKind.ArcheryRange, gold);
+                    _trainArchersButton.Say("Train " + archerBatch + " " + archers, archerBatch * _config.SoldierCost);
+                    _trainArchersButton.Allow(canAct && noArchers.Length == 0, noArchers.Length > 0 ? noArchers
+                        : "Train " + archerBatch + " " + archers + " here. They fight from a distance. " + each);
+                    ShowTraining(_trainArchersButton, picked.Ranges, picked.RangesWorking, picked.QueuedArchers, picked.Auto);
+                }
+
+                _trainRidersButton.Visible = picked.Stables > 0;
+                if (_trainRidersButton.Visible)
+                {
+                    string noRiders = WhyNoTraining(team, picked, BuildingKind.Stables, gold);
+                    _trainRidersButton.Say("Train " + riderBatch + " " + riders, riderBatch * _config.RiderCost);
+                    _trainRidersButton.Allow(canAct && noRiders.Length == 0, noRiders.Length > 0 ? noRiders
+                        : "Train " + riderBatch + " " + riders + " here. " + eachRider);
+                    ShowTraining(_trainRidersButton, picked.Stables, picked.StablesWorking, picked.QueuedRiders, picked.Auto);
+                }
+
+                _autoButton.Visible = picked.Standing > 0;
+                if (_autoButton.Visible)
+                {
+                    _autoButton.Say("Keep training: " + (picked.Auto ? "on" : "off"));
+                    _autoButton.Allow(canAct, picked.Auto
+                        ? "On: this building trains whenever there is gold. Press to stop."
+                        : "Off. Switch it on and this building trains whenever there is gold.");
+                    if (picked.Auto != _autoButtonStyledOn)
+                    {
+                        _autoButtonStyledOn = picked.Auto;
+                        _autoButton.SetTint(picked.Auto ? StoneTheme.ButtonTint.Green : StoneTheme.ButtonTint.Stone);
+                    }
+                }
+
+                _upgradeFarmButton.Visible = picked.Farms > 0 && picked.Farms > picked.FarmsMaxed;
+                if (_upgradeFarmButton.Visible)
+                {
+                    string noFarmUpgrade = WhyNoUpgradeFarm(picked, gold);
+                    _upgradeFarmButton.Say("Extra Field", _config.FarmUpgradeCost);
+                    _upgradeFarmButton.Allow(canAct && noFarmUpgrade.Length == 0, noFarmUpgrade.Length > 0 ? noFarmUpgrade
+                        : "Add an extra field to this farm (+" + _config.FarmUpgradeFood + " food, up to " + _config.FarmMaxUpgrades + "x).");
+                }
+
+                _demolishButton.Visible = picked.Total > picked.Hq;
+                if (_demolishButton.Visible)
+                {
+                    _demolishButton.Say("Demolish");
+                    _demolishButton.Allow(canAct, "Demolish this building to free its plot and refund 50% of its gold.");
+                }
+
+                if (!canAct) hint = _playing != null ? "Watching a replay." : "";
+                else if (picked.Standing > 0) hint = "Right-click the ground to set rally point.";
+                else if (picked.FarmsUpgrading > 0) hint = "Adding extra field (+" + _config.FarmUpgradeFood + " food)...";
+                else if (picked.FarmsUpgradable > 0) hint = "Press X to add an extra field (+" + _config.FarmUpgradeFood + " food, up to " + _config.FarmMaxUpgrades + "x).";
+                else hint = "Fully upgraded farm. Press Del to demolish for 50% gold.";
+            }
+
             // The pointer on a square: say what that square does (or why it cannot be pressed).
             if (_hoverAction != null && _hoverAction.IsVisibleInTree())
             {
@@ -1968,10 +2050,14 @@ namespace Warhost.View
         {
             /// <summary>Barracks, archery ranges, and stables standing, finished or not.</summary>
             public int Barracks, Ranges, Stables;
+            /// <summary>Farms and headquarters (used when tallying selected buildings).</summary>
+            public int Farms, FarmsWorking, FarmsUpgradable, FarmsUpgrading, FarmsMaxed, Hq, Total, SingleId;
             /// <summary>Those of them that are finished and can train.</summary>
             public int BarracksWorking, RangesWorking, StablesWorking;
-            /// <summary>Soldiers, archers, and riders paid for and not yet trained.</summary>
-            public int QueuedSoldiers, QueuedArchers, QueuedRiders;
+            /// <summary>Tier 2 barracks ready, and Tier 1 barracks currently upgrading.</summary>
+            public int BarracksT2, BarracksUpgrading, BarracksT1Ready;
+            /// <summary>Soldiers, guards, archers, and riders paid for and not yet trained.</summary>
+            public int QueuedSoldiers, QueuedGuards, QueuedArchers, QueuedRiders;
             /// <summary>"Keep training" is on somewhere; recruits are being sent to a group in the field.</summary>
             public bool Auto, Rallied;
             /// <summary>Recruits are being sent to a waypoint the player put on the map.</summary>
@@ -1979,25 +2065,132 @@ namespace Warhost.View
 
             public int Standing { get { return Barracks + Ranges + Stables; } }
             public int Working { get { return BarracksWorking + RangesWorking + StablesWorking; } }
-            public int Queued { get { return QueuedSoldiers + QueuedArchers + QueuedRiders; } }
+            public int Queued { get { return QueuedSoldiers + QueuedGuards + QueuedArchers + QueuedRiders; } }
+        }
+
+        private void CountBuilding(ref TownTally tally, Building b, int id)
+        {
+            tally.Total++;
+            tally.SingleId = tally.Total == 1 ? id : -1;
+            if (b.Kind == BuildingKind.Headquarters) { tally.Hq++; return; }
+            if (b.Kind == BuildingKind.Farm)
+            {
+                tally.Farms++;
+                if (b.Working)
+                {
+                    tally.FarmsWorking++;
+                    if (b.Tier >= 1 + _config.FarmMaxUpgrades) tally.FarmsMaxed++;
+                    else if (b.UpgradeTicksLeft > 0) tally.FarmsUpgrading++;
+                    else tally.FarmsUpgradable++;
+                }
+                return;
+            }
+            if (b.Kind == BuildingKind.ArcheryRange) { tally.Ranges++; tally.QueuedArchers += b.Waiting; if (b.Working) tally.RangesWorking++; }
+            else if (b.Kind == BuildingKind.Stables) { tally.Stables++; tally.QueuedRiders += b.Waiting; if (b.Working) tally.StablesWorking++; }
+            else
+            {
+                tally.Barracks++;
+                tally.QueuedSoldiers += b.Queued;
+                tally.QueuedGuards += b.QueuedGuards;
+                if (b.Working)
+                {
+                    tally.BarracksWorking++;
+                    if (b.Tier >= 2) tally.BarracksT2++;
+                    else if (b.UpgradeTicksLeft > 0) tally.BarracksUpgrading++;
+                    else tally.BarracksT1Ready++;
+                }
+            }
+            tally.Auto |= b.AutoTrain;
+            tally.Rallied |= b.Rally >= 0;
+            tally.Waypoint |= b.Waypoint && b.Rally < 0;
         }
 
         private TownTally TallyTown(int team)
         {
-            TownTally tally = default;
+            TownTally tally = new TownTally { SingleId = -1 };
             var buildings = _sim.Buildings;
             for (int id = 0; id < buildings.Length; id++)
             {
                 Building b = buildings[id];
                 if (b.Team != team || !b.Trains || !b.Alive) continue;
-                if (b.Kind == BuildingKind.ArcheryRange) { tally.Ranges++; tally.QueuedArchers += b.Waiting; if (b.Working) tally.RangesWorking++; }
-                else if (b.Kind == BuildingKind.Stables) { tally.Stables++; tally.QueuedRiders += b.Waiting; if (b.Working) tally.StablesWorking++; }
-                else { tally.Barracks++; tally.QueuedSoldiers += b.Waiting; if (b.Working) tally.BarracksWorking++; }
-                tally.Auto |= b.AutoTrain;
-                tally.Rallied |= b.Rally >= 0;
-                tally.Waypoint |= b.Waypoint && b.Rally < 0;
+                CountBuilding(ref tally, b, id);
             }
             return tally;
+        }
+
+        private TownTally TallyPicked(int team)
+        {
+            TownTally tally = new TownTally { SingleId = -1 };
+            var buildings = _sim.Buildings;
+            foreach (int id in _pickedBuildings)
+            {
+                if (id < 0 || id >= buildings.Length) continue;
+                Building b = buildings[id];
+                if (!b.Alive || b.Team != team) continue;
+                CountBuilding(ref tally, b, id);
+            }
+            return tally;
+        }
+
+        private string DescribePickedBuildings(TownTally picked)
+        {
+            if (picked.SingleId >= 0 && picked.SingleId < _sim.Buildings.Length)
+            {
+                Building b = _sim.Buildings[picked.SingleId];
+                string name = b.Kind switch
+                {
+                    BuildingKind.Barracks => "Barracks",
+                    BuildingKind.ArcheryRange => "Archery Range",
+                    BuildingKind.Stables => "Stables",
+                    BuildingKind.Farm => "Farm",
+                    _ => "Headquarters",
+                };
+                if (!b.Working)
+                {
+                    int total = b.Kind switch
+                    {
+                        BuildingKind.Barracks => _config.BarracksBuildTicks,
+                        BuildingKind.ArcheryRange => _config.ArcheryRangeBuildTicks,
+                        BuildingKind.Stables => _config.StablesBuildTicks,
+                        BuildingKind.Farm => _config.FarmBuildTicks,
+                        _ => 1,
+                    };
+                    int pct = total > 0 ? Mathf.Clamp((total - b.BuildTicksLeft) * 100 / total, 0, 99) : 0;
+                    return name + " (Building " + pct + "%)";
+                }
+                if (b.Kind == BuildingKind.Barracks)
+                {
+                    if (b.Tier >= 2) return "Barracks (Tier 2)";
+                    if (b.UpgradeTicksLeft > 0)
+                    {
+                        int total = _config.BarracksTier2BuildTicks;
+                        int pct = total > 0 ? Mathf.Clamp((total - b.UpgradeTicksLeft) * 100 / total, 0, 99) : 0;
+                        return "Barracks (Upgrading " + pct + "%)";
+                    }
+                    return "Barracks (Tier 1)";
+                }
+                if (b.Kind == BuildingKind.Farm)
+                {
+                    int upgrades = b.Tier > 1 ? b.Tier - 1 : 0;
+                    int food = _config.FarmFood + upgrades * _config.FarmUpgradeFood;
+                    if (b.UpgradeTicksLeft > 0)
+                    {
+                        int total = _config.FarmUpgradeBuildTicks;
+                        int pct = total > 0 ? Mathf.Clamp((total - b.UpgradeTicksLeft) * 100 / total, 0, 99) : 0;
+                        return "Farm (Extra Field " + (upgrades + 1) + "/" + _config.FarmMaxUpgrades + " — " + pct + "%)";
+                    }
+                    if (upgrades == 0) return "Farm (" + food + " food)";
+                    if (upgrades >= _config.FarmMaxUpgrades) return "Farm Max (" + food + " food)";
+                    return "Farm +" + upgrades + " (" + food + " food)";
+                }
+                return name;
+            }
+            if (picked.Barracks == picked.Total)
+                return picked.BarracksT2 > 0 ? picked.Barracks + " Barracks (" + picked.BarracksT2 + " Tier 2)" : picked.Barracks + " Barracks";
+            if (picked.Ranges == picked.Total) return picked.Ranges + " Archery Ranges";
+            if (picked.Stables == picked.Total) return picked.Stables + " Stables";
+            if (picked.Farms == picked.Total) return picked.Farms + " Farms";
+            return picked.Total + " Buildings";
         }
 
         /// <summary>How many units one press of Train gets with this much gold: a batch, or what can be paid for and fed.</summary>
@@ -2087,35 +2280,146 @@ namespace Warhost.View
 
         private void OrderTrainRiders() { OrderTraining(BuildingKind.Stables); }
 
+        private string WhyNoUpgradeBarracks(int team, TownTally town, int gold)
+        {
+            if (_config.FindGuardFor(_sim.TeamInfo(team).UnitType) < 0) return "Your faction has no Tier 2 barracks upgrade yet.";
+            if (town.Barracks == 0) return "Build a barracks first.";
+            if (town.BarracksWorking == 0) return "Wait for a barracks to finish building.";
+            if (town.BarracksT1Ready == 0) return town.BarracksUpgrading > 0 ? "Your barracks is already upgrading to Tier 2." : "All of your barracks are already Tier 2.";
+            if (gold < _config.BarracksTier2Cost) return "Need " + _config.BarracksTier2Cost + " gold to upgrade a barracks to Tier 2.";
+            return "";
+        }
+
+        private string WhyNoGuards(int team, TownTally town, int gold)
+        {
+            int guardUnit = _config.FindGuardFor(_sim.TeamInfo(team).UnitType);
+            if (guardUnit < 0) return "Your faction has no Tier 2 barracks unit yet.";
+            if (town.BarracksT2 == 0) return town.BarracksUpgrading > 0 ? "Your barracks is upgrading to Tier 2." : "Upgrade a barracks to Tier 2 first (press X).";
+            if (gold < _config.GuardCost) return "Not enough gold to train a " + _config.Units[guardUnit].Title + ".";
+            int eats = _config.Units[guardUnit].Food;
+            if (eats > 0 && _sim.FoodFree(team) < eats) return NoFood;
+            return "";
+        }
+
+        private string WhyNoUpgradeFarm(TownTally picked, int gold)
+        {
+            if (picked.Farms == 0) return "Click a farm first.";
+            if (picked.FarmsWorking == 0) return "Wait for this farm to finish building.";
+            if (picked.FarmsUpgradable == 0) return picked.FarmsUpgrading > 0 ? "This farm is already adding an extra field." : "This farm is already fully upgraded.";
+            if (gold < _config.FarmUpgradeCost) return "Need " + _config.FarmUpgradeCost + " gold to add an extra field.";
+            return "";
+        }
+
+        private void OrderUpgradeFarm()
+        {
+            if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
+            TownTally picked = TallyPicked(_activeTeam);
+            if (_pickedCount > 0 || picked.Farms == 0)
+            {
+                Notice("Click a farm first to add an extra field.");
+                return;
+            }
+            string why = WhyNoUpgradeFarm(picked, _sim.Gold(_activeTeam));
+            if (why.Length > 0) { Notice(why); return; }
+
+            var buildings = _sim.Buildings;
+            int target = -1;
+            int maxTier = 1 + _config.FarmMaxUpgrades;
+            foreach (int id in _pickedBuildings)
+            {
+                if (id >= 0 && id < buildings.Length && buildings[id].Team == _activeTeam && buildings[id].Kind == BuildingKind.Farm
+                    && buildings[id].Working && buildings[id].Tier < maxTier && buildings[id].UpgradeTicksLeft == 0) { target = id; break; }
+            }
+            if (target < 0) return;
+            _battleAudio.PlayBuildBarracks();
+            Send(Command.UpgradeBarracks(0, 0, 0, target));
+            Notice("Adding an extra field (+" + _config.FarmUpgradeFood + " food)...");
+        }
+
+        private void OrderUpgradeBarracks()
+        {
+            if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
+            TownTally picked = TallyPicked(_activeTeam);
+            if (_pickedCount == 0 && picked.Barracks == 0 && picked.Farms > 0)
+            {
+                OrderUpgradeFarm();
+                return;
+            }
+            if (_pickedCount > 0 || picked.Barracks == 0)
+            {
+                Notice("Click a barracks or farm first to upgrade it.");
+                return;
+            }
+            string why = WhyNoUpgradeBarracks(_activeTeam, picked, _sim.Gold(_activeTeam));
+            if (why.Length > 0) { Notice(why); return; }
+
+            var buildings = _sim.Buildings;
+            int target = -1;
+            foreach (int id in _pickedBuildings)
+            {
+                if (id >= 0 && id < buildings.Length && buildings[id].Team == _activeTeam && buildings[id].Kind == BuildingKind.Barracks
+                    && buildings[id].Working && buildings[id].Tier < 2 && buildings[id].UpgradeTicksLeft == 0) { target = id; break; }
+            }
+            if (target < 0) return;
+            _battleAudio.PlayBuildBarracks();
+            Send(Command.UpgradeBarracks(0, 0, 0, target));
+            Notice("Upgrading barracks to Tier 2...");
+        }
+
+        private void OrderTrainGuards()
+        {
+            if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
+            TownTally picked = TallyPicked(_activeTeam);
+            if (_pickedCount > 0 || picked.Barracks == 0)
+            {
+                Notice("Click a Tier 2 barracks first to train heavy troops.");
+                return;
+            }
+            string why = WhyNoGuards(_activeTeam, picked, _sim.Gold(_activeTeam));
+            if (why.Length > 0) { Notice(why); return; }
+
+            var buildings = _sim.Buildings;
+            int best = -1;
+            foreach (int id in _pickedBuildings)
+            {
+                if (id >= 0 && id < buildings.Length && buildings[id].Team == _activeTeam && buildings[id].Kind == BuildingKind.Barracks
+                    && buildings[id].Working && buildings[id].Tier >= 2)
+                {
+                    if (best < 0 || buildings[id].Waiting < buildings[best].Waiting) best = id;
+                }
+            }
+            if (best < 0) return;
+            Send(Command.ToBarracks(0, 0, 0, CommandType.TrainGuards, best, TrainBatch));
+            _battleAudio.PlayTrain();
+        }
+
         /// <summary>
-        /// Queues a batch of recruits at whichever of your matching buildings has the shortest queue.
+        /// Strict AoE: queues a batch of recruits at whichever selected building of that kind has the shortest queue.
         /// </summary>
         private void OrderTraining(BuildingKind where)
         {
             if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
-            string why = WhyNoTraining(_activeTeam, TallyTown(_activeTeam), where, _sim.Gold(_activeTeam));
+            TownTally picked = TallyPicked(_activeTeam);
+            int count = where == BuildingKind.ArcheryRange ? picked.Ranges
+                : where == BuildingKind.Stables ? picked.Stables
+                : picked.Barracks;
+            if (_pickedCount > 0 || count == 0)
+            {
+                string label = where == BuildingKind.ArcheryRange ? "an archery range"
+                    : where == BuildingKind.Stables ? "stables"
+                    : "a barracks";
+                Notice("Click " + label + " first to train there.");
+                return;
+            }
+            string why = WhyNoTraining(_activeTeam, picked, where, _sim.Gold(_activeTeam));
             if (why.Length > 0) { Notice(why); return; }
 
-            // At a building of that kind the player has picked, if there is one; else
-            // wherever the queue is shortest.
             int best = -1;
             var buildings = _sim.Buildings;
             foreach (int id in _pickedBuildings)
             {
                 if (id >= buildings.Length || buildings[id].Team != _activeTeam || buildings[id].Kind != where || !buildings[id].Working) continue;
                 if (best < 0 || buildings[id].Waiting < buildings[best].Waiting) best = id;
-            }
-            for (int id = 0; id < buildings.Length && best < 0; id++)
-            {
-                Building b = buildings[id];
-                if (b.Team != _activeTeam || b.Kind != where || !b.Working) continue;
-                int least = id;
-                for (int other = id + 1; other < buildings.Length; other++)
-                {
-                    Building o = buildings[other];
-                    if (o.Team == _activeTeam && o.Kind == where && o.Working && o.Waiting < buildings[least].Waiting) least = other;
-                }
-                best = least;
             }
             if (best < 0) return;
             CommandType cmd = where == BuildingKind.ArcheryRange ? CommandType.TrainArchers
@@ -2127,13 +2431,21 @@ namespace Warhost.View
 
         private void OrderToggleAutoTrain()
         {
-            bool anyOn = false;
-            var buildings = _sim.Buildings;
-            for (int id = 0; id < buildings.Length; id++)
+            if (_playing != null || !_sim.TeamInfo(_activeTeam).HasTown) return;
+            TownTally picked = TallyPicked(_activeTeam);
+            if (_pickedCount > 0 || picked.Standing == 0)
             {
-                if (buildings[id].Team == _activeTeam && buildings[id].Trains && buildings[id].Alive) anyOn |= buildings[id].AutoTrain;
+                Notice("Click a training building first to toggle auto-train.");
+                return;
             }
-            ToEveryBarracks(CommandType.AutoTrain, anyOn ? 0 : 1);
+            int next = picked.Auto ? 0 : 1;
+            var buildings = _sim.Buildings;
+            foreach (int id in _pickedBuildings)
+            {
+                if (id < 0 || id >= buildings.Length) continue;
+                Building b = buildings[id];
+                if (b.Team == _activeTeam && b.Trains && b.Alive) Send(Command.ToBarracks(0, 0, 0, CommandType.AutoTrain, id, next));
+            }
         }
 
         /// <summary>

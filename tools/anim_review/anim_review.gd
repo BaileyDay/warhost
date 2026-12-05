@@ -7,20 +7,24 @@ extends SceneTree
 # See README.md beside this file for the commands.
 
 const UNITS := [
-	{"name": "human", "path": "res://assets/units/human_farmer.glb", "paint": "res://assets/units/human_farmer.png", "style": 1, "team": 0, "dur": 0.36, "cd": 10},
-	{"name": "orc", "path": "res://assets/units/orc.gltf", "style": 2, "team": 1, "dur": 0.50, "cd": 16},
-	{"name": "elf", "path": "res://assets/units/elf.gltf", "style": 3, "team": 2, "dur": 0.24, "cd": 5},
-	{"name": "human_archer", "path": "res://assets/units/human_bowman.glb", "paint": "res://assets/units/human_bowman.png", "style": 4, "team": 0, "dur": 0.60, "cd": 64},
-	{"name": "orc_archer", "path": "res://assets/units/orc_archer.glb", "style": 5, "team": 1, "dur": 0.60, "cd": 76},
-	{"name": "elf_archer", "path": "res://assets/units/elf_archer.glb", "style": 6, "team": 2, "dur": 0.50, "cd": 48},
+	{"name": "human", "path": "res://assets/units/human_farmer.glb", "paint": "res://assets/units/human_farmer.png", "bones": "res://assets/units/human_farmer_anim.exr", "style": 1, "team": 0, "dur": 0.36, "cd": 10},
+	{"name": "orc", "path": "res://assets/units/orc_brute.glb", "paint": "res://assets/units/orc_brute.png", "bones": "res://assets/units/orc_brute_anim.exr", "style": 2, "team": 1, "dur": 0.50, "cd": 16},
+	{"name": "elf", "path": "res://assets/units/elf_dancer.glb", "paint": "res://assets/units/elf_dancer.png", "bones": "res://assets/units/elf_dancer_anim.exr", "style": 3, "team": 2, "dur": 0.24, "cd": 5},
+	{"name": "human_archer", "path": "res://assets/units/human_bowman.glb", "paint": "res://assets/units/human_bowman.png", "bones": "res://assets/units/human_bowman_anim.exr", "style": 4, "team": 0, "dur": 0.60, "cd": 64},
+	{"name": "orc_archer", "path": "res://assets/units/orc_thrower.glb", "paint": "res://assets/units/orc_thrower.png", "bones": "res://assets/units/orc_thrower_anim.exr", "style": 5, "team": 1, "dur": 0.60, "cd": 76},
+	{"name": "elf_archer", "path": "res://assets/units/elf_bowman.glb", "paint": "res://assets/units/elf_bowman.png", "bones": "res://assets/units/elf_bowman_anim.exr", "style": 6, "team": 2, "dur": 0.50, "cd": 48},
 	{"name": "human_rider", "path": "res://assets/units/human_rider.glb", "style": 7, "team": 0, "dur": 0.36, "cd": 11},
 	{"name": "orc_rider", "path": "res://assets/units/orc_rider.glb", "style": 8, "team": 1, "dur": 0.44, "cd": 14},
 	{"name": "elf_rider", "path": "res://assets/units/elf_rider.glb", "style": 9, "team": 2, "dur": 0.28, "cd": 7},
 	{"name": "goblin", "path": "res://assets/units/goblin.glb", "style": 10, "team": 8, "dur": 0.28, "cd": 8},
 	{"name": "goblin_shaman", "path": "res://assets/units/goblin_shaman.glb", "style": 11, "team": 8, "dur": 0.50, "cd": 46},
 	# The farmer as he is drawn far from the camera and once he has fallen (SoldierLayer.UnitFarPaths). Not in the default list: ask for it by name.
-	{"name": "human_far", "path": "res://assets/units/human_farmer_far.glb", "paint": "res://assets/units/human_farmer_far.png", "style": 1, "team": 0, "dur": 0.36, "cd": 10},
-	{"name": "human_archer_far", "path": "res://assets/units/human_bowman_far.glb", "paint": "res://assets/units/human_bowman_far.png", "style": 4, "team": 0, "dur": 0.60, "cd": 64},
+	{"name": "human_far", "path": "res://assets/units/human_farmer_far.glb", "paint": "res://assets/units/human_farmer_far.png", "bones": "res://assets/units/human_farmer_anim.exr", "style": 1, "team": 0, "dur": 0.36, "cd": 10},
+	{"name": "human_archer_far", "path": "res://assets/units/human_bowman_far.glb", "paint": "res://assets/units/human_bowman_far.png", "bones": "res://assets/units/human_bowman_anim.exr", "style": 4, "team": 0, "dur": 0.60, "cd": 64},
+	{"name": "orc_far", "path": "res://assets/units/orc_brute_far.glb", "paint": "res://assets/units/orc_brute_far.png", "bones": "res://assets/units/orc_brute_anim.exr", "style": 2, "team": 1, "dur": 0.50, "cd": 16},
+	{"name": "elf_far", "path": "res://assets/units/elf_dancer_far.glb", "paint": "res://assets/units/elf_dancer_far.png", "bones": "res://assets/units/elf_dancer_anim.exr", "style": 3, "team": 2, "dur": 0.24, "cd": 5},
+	{"name": "elf_archer_far", "path": "res://assets/units/elf_bowman_far.glb", "paint": "res://assets/units/elf_bowman_far.png", "bones": "res://assets/units/elf_bowman_anim.exr", "style": 6, "team": 2, "dur": 0.50, "cd": 48},
+	{"name": "orc_archer_far", "path": "res://assets/units/orc_thrower_far.glb", "paint": "res://assets/units/orc_thrower_far.png", "bones": "res://assets/units/orc_thrower_anim.exr", "style": 5, "team": 1, "dur": 0.60, "cd": 76},
 ]
 
 const TEAM_COLORS := [
@@ -42,14 +46,14 @@ const VIEW_DIRS := {
 
 # SoldierLayer.CoreMin / CoreMax, by model (idle_style - 1).
 const CORE_MIN := [
-	Vector3(-0.22, 0, -0.25), Vector3(-0.24, 0, -0.30), Vector3(-0.22, 0, -0.22),
-	Vector3(-0.24, 0, -0.25), Vector3(-0.28, 0, -0.30), Vector3(-0.22, 0, -0.18),
+	Vector3(-0.22, 0, -0.25), Vector3(-0.20, 0, -0.32), Vector3(-0.14, 0, -0.22),
+	Vector3(-0.24, 0, -0.25), Vector3(-0.18, 0, -0.26), Vector3(-0.16, 0, -0.20),
 	Vector3(-0.85, 0, -0.30), Vector3(-0.85, 0, -0.30), Vector3(-0.75, 0, -0.28),
 	Vector3(-0.14, 0, -0.20), Vector3(-0.15, 0, -0.22),
 ]
 const CORE_MAX := [
-	Vector3(0.25, 1.48, 0.25), Vector3(0.36, 1.50, 0.30), Vector3(0.18, 1.45, 0.22),
-	Vector3(0.22, 1.50, 0.25), Vector3(0.34, 1.55, 0.30), Vector3(0.15, 1.42, 0.20),
+	Vector3(0.25, 1.48, 0.25), Vector3(0.27, 1.52, 0.32), Vector3(0.17, 1.46, 0.22),
+	Vector3(0.22, 1.50, 0.25), Vector3(0.20, 1.45, 0.26), Vector3(0.16, 1.42, 0.20),
 	Vector3(0.85, 1.35, 0.30), Vector3(0.85, 1.30, 0.30), Vector3(0.75, 1.33, 0.28),
 	Vector3(0.22, 1.08, 0.20), Vector3(0.25, 1.25, 0.22),
 ]
@@ -346,9 +350,12 @@ func _unit(name: String) -> Dictionary:
 	return {}
 
 
-func _material(style: int, fallen: bool, paint: String = "") -> ShaderMaterial:
+func _material(style: int, fallen: bool, paint: String = "", bones: String = "") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader
+	if bones != "" and not fallen:         # a model with real animation: SoldierLayer.Animate (the living only)
+		m.set_shader_parameter("skinned", true)
+		m.set_shader_parameter("bone_map", load(bones))
 	if paint != "":         # a painted model: SoldierLayer.Paint
 		m.set_shader_parameter("painted", true)
 		m.set_shader_parameter("paint_map", load(paint))
@@ -375,10 +382,12 @@ func _multimesh(mesh: Mesh, count: int) -> MultiMesh:
 
 
 # SoldierLayer.PackCustomA
-func _pack(shade: float, selected: bool, moving: bool, hit: bool, variant: int, progress: float) -> float:
+# (run_blend: how far from idle to run, 0 to 1, for the units with real animation; left out, a mover is fully in his run)
+func _pack(shade: float, selected: bool, moving: bool, hit: bool, variant: int, progress: float, run_blend: float = -1.0) -> float:
 	var shade_q := clampi(int(shade * 63.0 + 0.5), 0, 63)
 	var atk_q := clampi(int(progress * 63.0 + 0.5), 0, 63)
-	var flags := (1 if selected else 0) + (2 if moving else 0) + (4 if hit else 0) + variant * 8
+	if run_blend < 0.0: run_blend = 1.0 if moving else 0.0
+	var flags := (1 if selected else 0) + (2 if moving else 0) + (4 if hit else 0) + variant * 8 + clampi(int(run_blend * 7.0 + 0.5), 0, 7) * 256
 	return flags * 4096.0 + atk_q * 64.0 + shade_q
 
 
@@ -500,7 +509,7 @@ func _run_sheets() -> void:
 
 		var living := MultiMeshInstance3D.new()
 		living.multimesh = _multimesh(mesh, instance_id + 2)
-		living.material_override = _material(u["style"], false, u.get("paint", ""))
+		living.material_override = _material(u["style"], false, u.get("paint", ""), u.get("bones", ""))
 		_world.add_child(living)
 		var fallen := MultiMeshInstance3D.new()
 		fallen.multimesh = _multimesh(mesh, 64)
@@ -573,6 +582,18 @@ func _sheet(u: Dictionary, st: String, mesh: Mesh, living: MultiMesh, fallen: Mu
 				await _wait_frames(gap)
 			var t := float(_frame - t0) / 60.0
 			cells.append(await _grab(views, "%s %s  +%.2fs" % [u["name"], st, t]))
+	elif st == "start" or st == "runatk":
+		# The changes between clips, for the units with real animation: "start" goes from
+		# standing to running a step of the blend at a time; "runatk" is the first attack
+		# begun at a run (as when a charge reaches the enemy).
+		if n < 0: n = 8
+		living.set_instance_transform(instance_id, Transform3D.IDENTITY)
+		for i in n:
+			var part := float(i) / float(n - 1)
+			var a := _pack(1.0, false, part > 0.5, false, 0, 0.0, part)
+			if st == "runatk": a = _pack(1.0, false, true, false, 1, part * 0.3, 1.0)
+			living.set_instance_custom_data(instance_id, _coded(team, b_red, b_green, instance_id, a))
+			cells.append(await _grab(views, "%s %s  %.2f" % [u["name"], st, part if st == "start" else part * 0.3]))
 	elif st == "atk1" or st == "atk2":
 		if n < 0: n = 16
 		var variant := 1 if st == "atk1" else 2
@@ -693,7 +714,7 @@ func _run_crowd() -> void:
 		var mmi := MultiMeshInstance3D.new()
 		var mm := _multimesh(mesh, count)
 		mmi.multimesh = mm
-		mmi.material_override = _material(u["style"], false, u.get("paint", ""))
+		mmi.material_override = _material(u["style"], false, u.get("paint", ""), u.get("bones", ""))
 		_world.add_child(mmi)
 		var team: Color = TEAM_COLORS[int(u["team"])]
 

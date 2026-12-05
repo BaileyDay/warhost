@@ -62,7 +62,11 @@ namespace Warhost.Sim
             for (int id = 0; id < _buildingCount; id++)
             {
                 ref Building b = ref _buildings[id];
-                if (b.Team == team && b.Kind == BuildingKind.Farm && b.Working) food += Config.FarmFood;
+                if (b.Team == team && b.Kind == BuildingKind.Farm && b.Working)
+                {
+                    int upgrades = b.Tier > 1 ? b.Tier - 1 : 0;
+                    food += Config.FarmFood + upgrades * Config.FarmUpgradeFood;
+                }
             }
             return food;
         }
@@ -92,7 +96,19 @@ namespace Warhost.Sim
             {
                 ref Building b = ref _buildings[id];
                 if (b.Team != team || !b.Alive || !b.Trains) continue;
-                promised += b.Waiting * FoodOf(b.Kind, team);
+                if (b.Kind == BuildingKind.Barracks)
+                {
+                    promised += b.Queued * FoodOf(BuildingKind.Barracks, team);
+                    if (b.QueuedGuards > 0)
+                    {
+                        int guardUnit = Config.FindGuardFor(_teams[team].UnitType);
+                        promised += b.QueuedGuards * (guardUnit >= 0 ? Config.Units[guardUnit].Food : 1);
+                    }
+                }
+                else
+                {
+                    promised += b.Waiting * FoodOf(b.Kind, team);
+                }
             }
             return promised;
         }
@@ -370,10 +386,13 @@ namespace Warhost.Sim
             b.Hp = health;
             b.MaxHp = health;
             b.BuildTicksLeft = buildTicks;
+            b.Tier = 1;
+            b.UpgradeTicksLeft = 0;
             b.Rally = -1;
             b.MusterRegiment = -1;
             b.MusterArcherRegiment = -1;
             b.MusterRiderRegiment = -1;
+            b.MusterGuardRegiment = -1;
             b.CellX = rect.X; b.CellY = rect.Y; b.CellW = rect.W; b.CellH = rect.H;
             return id;
         }
@@ -435,25 +454,54 @@ namespace Warhost.Sim
                 if (bid < 0 || bid >= _buildingCount) return;
                 ref Building target = ref _buildings[bid];
                 if (!target.Alive || target.Team != c.Player || target.Kind == BuildingKind.Headquarters) return;
-                int buildCost = target.Kind == BuildingKind.Barracks ? Config.BarracksCost
+                int farmUpgrades = target.Kind == BuildingKind.Farm
+                    ? (target.Tier > 1 ? target.Tier - 1 : 0) + (target.UpgradeTicksLeft > 0 ? 1 : 0)
+                    : 0;
+                int buildCost = target.Kind == BuildingKind.Barracks ? Config.BarracksCost + (target.Tier >= 2 || target.UpgradeTicksLeft > 0 ? Config.BarracksTier2Cost : 0)
                     : target.Kind == BuildingKind.ArcheryRange ? Config.ArcheryRangeCost
                     : target.Kind == BuildingKind.Stables ? Config.StablesCost
-                    : target.Kind == BuildingKind.Farm ? Config.FarmCost
+                    : target.Kind == BuildingKind.Farm ? Config.FarmCost + farmUpgrades * Config.FarmUpgradeCost
                     : 0;
                 int queueRefund = target.Queued * Config.SoldierCost
+                    + target.QueuedGuards * Config.GuardCost
                     + target.QueuedArchers * Config.SoldierCost
                     + target.QueuedRiders * Config.RiderCost;
                 team.Gold += buildCost / 2 + queueRefund;
                 target.Alive = false;
                 target.Hp = 0;
                 target.BuildTicksLeft = 0;
+                target.UpgradeTicksLeft = 0;
                 target.Queued = 0;
+                target.QueuedGuards = 0;
                 target.QueuedArchers = 0;
                 target.QueuedRiders = 0;
                 target.AutoTrain = false;
                 target.Rally = -1;
                 target.Waypoint = false;
                 ForgetMusters(ref target);
+                return;
+            }
+
+            if (c.Type == CommandType.UpgradeBarracks)
+            {
+                int uid = c.Regiment;
+                if (uid < 0 || uid >= _buildingCount) return;
+                ref Building target = ref _buildings[uid];
+                if (!target.Alive || target.Team != c.Player || !target.Working || target.UpgradeTicksLeft > 0) return;
+                if (target.Kind == BuildingKind.Barracks)
+                {
+                    if (target.Tier >= 2 || Config.FindGuardFor(team.UnitType) < 0) return;
+                    if (team.Gold < Config.BarracksTier2Cost) return;
+                    team.Gold -= Config.BarracksTier2Cost;
+                    target.UpgradeTicksLeft = Config.BarracksTier2BuildTicks;
+                }
+                else if (target.Kind == BuildingKind.Farm)
+                {
+                    if (target.Tier >= 1 + Config.FarmMaxUpgrades) return;
+                    if (team.Gold < Config.FarmUpgradeCost) return;
+                    team.Gold -= Config.FarmUpgradeCost;
+                    target.UpgradeTicksLeft = Config.FarmUpgradeBuildTicks;
+                }
                 return;
             }
 
@@ -468,26 +516,33 @@ namespace Warhost.Sim
                 case CommandType.Train:
                 case CommandType.TrainArchers:
                 case CommandType.TrainRiders:
+                case CommandType.TrainGuards:
                 {
-                    // Soldiers train at a barracks, archers at an archery range, riders at a stables.
+                    // Soldiers & T2 guards train at a barracks, archers at an archery range, riders at a stables.
                     // An order at the wrong door is dropped, and no gold is taken.
+                    bool isGuard = c.Type == CommandType.TrainGuards;
                     BuildingKind need = c.Type == CommandType.TrainArchers ? BuildingKind.ArcheryRange
                         : c.Type == CommandType.TrainRiders ? BuildingKind.Stables
                         : BuildingKind.Barracks;
                     if (b.Kind != need) return;
+                    int guardUnit = isGuard ? Config.FindGuardFor(team.UnitType) : -1;
+                    if (isGuard && (b.Tier < 2 || guardUnit < 0)) return;
                     int count = c.X;
                     if (count <= 0) return;
                     if (count > 1000) count = 1000;
-                    int unitCost = c.Type == CommandType.TrainRiders ? Config.RiderCost : Config.SoldierCost;
+                    int unitCost = isGuard ? Config.GuardCost
+                        : c.Type == CommandType.TrainRiders ? Config.RiderCost
+                        : Config.SoldierCost;
                     int affordable = unitCost > 0 ? team.Gold / unitCost : count;
                     if (count > affordable) count = affordable;
                     // And no more than there is food for: nobody pays for a soldier who cannot be fed.
-                    int eats = FoodOf(need, c.Player);
+                    int eats = isGuard ? Config.Units[guardUnit].Food : FoodOf(need, c.Player);
                     int fed = eats > 0 ? FoodFree(c.Player) / eats : count;
                     if (count > fed) count = fed;
                     team.Gold -= count * unitCost;
                     if (c.Type == CommandType.TrainArchers) b.QueuedArchers += count;
                     else if (c.Type == CommandType.TrainRiders) b.QueuedRiders += count;
+                    else if (isGuard) b.QueuedGuards += count;
                     else b.Queued += count;
                     break;
                 }
@@ -538,6 +593,7 @@ namespace Warhost.Sim
             b.MusterRegiment = -1;
             b.MusterArcherRegiment = -1;
             b.MusterRiderRegiment = -1;
+            b.MusterGuardRegiment = -1;
             b.MusterSerial = 0;
         }
 
@@ -564,6 +620,17 @@ namespace Warhost.Sim
                 {
                     b.BuildTicksLeft--;
                     continue;
+                }
+                if (b.UpgradeTicksLeft > 0)
+                {
+                    b.UpgradeTicksLeft--;
+                    if (b.UpgradeTicksLeft == 0)
+                    {
+                        b.Tier++;
+                        int hpBonus = b.Kind == BuildingKind.Farm ? 5000 : 10000;
+                        b.MaxHp += hpBonus;
+                        b.Hp += hpBonus;
+                    }
                 }
                 if (b.Trains) Train(id);
             }
@@ -852,10 +919,13 @@ namespace Warhost.Sim
             ref TeamState team = ref _teams[b.Team];
             bool archer = b.Kind == BuildingKind.ArcheryRange;
             bool rider = b.Kind == BuildingKind.Stables;
-            int unitCost = rider ? Config.RiderCost : Config.SoldierCost;
+            int guardUnit = b.Kind == BuildingKind.Barracks && b.Tier >= 2 ? Config.FindGuardFor(team.UnitType) : -1;
+            // A T2 barracks with guards queued (or auto-training with nothing queued) trains guards.
+            bool guard = guardUnit >= 0 && (b.QueuedGuards > 0 || (b.Queued == 0 && b.AutoTrain));
+            int unitCost = guard ? Config.GuardCost : rider ? Config.RiderCost : Config.SoldierCost;
             // Fed first. A side already eating all it has (it lost a farm, perhaps) trains
             // nobody until it is back under: what is paid for waits, and no more gold is taken.
-            int eats = FoodOf(b.Kind, b.Team);
+            int eats = guard ? Config.Units[guardUnit].Food : FoodOf(b.Kind, b.Team);
             if (_teamFood[b.Team] + eats > FoodCap(b.Team)) return;
             if (b.Waiting == 0)
             {
@@ -866,21 +936,23 @@ namespace Warhost.Sim
                 team.Gold -= unitCost;
                 if (archer) b.QueuedArchers = 1;
                 else if (rider) b.QueuedRiders = 1;
+                else if (guard) b.QueuedGuards = 1;
                 else b.Queued = 1;
             }
 
             if (_freeCount == 0 && _highWater >= _capacity) return;
-            int regiment = RallyTarget(ref b, b.Kind);
+            int regiment = RallyTarget(ref b, b.Kind, guard);
             if (regiment < 0) return;
 
-            int unitType = UnitTrainedBy(b.Kind, b.Team);
+            int unitType = guard ? guardUnit : UnitTrainedBy(b.Kind, b.Team);
             int soldier = AddSoldier(regiment, b.DoorX, b.DoorY, unitType);
             _enRoute[soldier] = true;
             _regs[regiment].EnRoute++;
             if (archer) b.QueuedArchers--;
             else if (rider) b.QueuedRiders--;
+            else if (guard) b.QueuedGuards--;
             else b.Queued--;
-            b.SpawnCooldown = rider ? Config.StablesSpawnTicks : Config.BarracksSpawnTicks;
+            b.SpawnCooldown = guard ? Config.GuardSpawnTicks : rider ? Config.StablesSpawnTicks : Config.BarracksSpawnTicks;
         }
 
         /// <summary>
@@ -888,7 +960,7 @@ namespace Warhost.Sim
         /// rally on, or else the regiment it is mustering at home, started fresh when the
         /// last one filled up or marched off.
         /// </summary>
-        private int RallyTarget(ref Building b, BuildingKind kind)
+        private int RallyTarget(ref Building b, BuildingKind kind, bool guard = false)
         {
             if (b.Rally >= 0)
             {
@@ -900,9 +972,9 @@ namespace Warhost.Sim
 
             bool archer = kind == BuildingKind.ArcheryRange;
             bool rider = kind == BuildingKind.Stables;
-            int musterId = archer ? b.MusterArcherRegiment : rider ? b.MusterRiderRegiment : b.MusterRegiment;
-            int musterAx = archer ? b.MusterArcherAnchorX : rider ? b.MusterRiderAnchorX : b.MusterAnchorX;
-            int musterAy = archer ? b.MusterArcherAnchorY : rider ? b.MusterRiderAnchorY : b.MusterAnchorY;
+            int musterId = archer ? b.MusterArcherRegiment : rider ? b.MusterRiderRegiment : guard ? b.MusterGuardRegiment : b.MusterRegiment;
+            int musterAx = archer ? b.MusterArcherAnchorX : rider ? b.MusterRiderAnchorX : guard ? b.MusterGuardAnchorX : b.MusterAnchorX;
+            int musterAy = archer ? b.MusterArcherAnchorY : rider ? b.MusterRiderAnchorY : guard ? b.MusterGuardAnchorY : b.MusterAnchorY;
             if (musterId >= 0)
             {
                 ref Regiment muster = ref _regs[musterId];
@@ -916,6 +988,7 @@ namespace Warhost.Sim
             ref TeamState team = ref _teams[b.Team];
             byte unitType = (byte)(archer ? Config.FindArcherFor(team.UnitType)
                 : rider ? Config.FindRiderFor(team.UnitType)
+                : guard ? Config.FindGuardFor(team.UnitType)
                 : team.UnitType);
             long step = (long)(b.MusterSerial % 4) * (8 << Fix.FractionalBits);
             int x = b.MusterX + (int)(team.FaceX * step), y = b.MusterY + (int)(team.FaceY * step);
@@ -942,6 +1015,12 @@ namespace Warhost.Sim
                 b.MusterRiderRegiment = id;
                 b.MusterRiderAnchorX = _regs[id].AnchorX;
                 b.MusterRiderAnchorY = _regs[id].AnchorY;
+            }
+            else if (guard)
+            {
+                b.MusterGuardRegiment = id;
+                b.MusterGuardAnchorX = _regs[id].AnchorX;
+                b.MusterGuardAnchorY = _regs[id].AnchorY;
             }
             else
             {
@@ -1015,8 +1094,10 @@ namespace Warhost.Sim
                 b.Hp = 0;
                 b.Alive = false;
                 b.Queued = 0;
+                b.QueuedGuards = 0;
                 b.QueuedArchers = 0;
                 b.QueuedRiders = 0;
+                b.UpgradeTicksLeft = 0;
                 if (b.Kind == BuildingKind.Headquarters) Defeat(b.Team);
             }
         }
@@ -1048,23 +1129,28 @@ namespace Warhost.Sim
             for (int id = 0; id < _buildingCount; id++)
             {
                 ref Building b = ref _buildings[id];
-                h = HashInt(h, (b.Alive ? 1 : 0) | (b.AutoTrain ? 2 : 0) | (b.Waypoint ? 4 : 0) | (b.Team << 4) | ((int)b.Kind << 8));
+                h = HashInt(h, (b.Alive ? 1 : 0) | (b.AutoTrain ? 2 : 0) | (b.Waypoint ? 4 : 0) | (b.Team << 4) | ((int)b.Kind << 8) | (b.Tier << 16));
                 h = HashInt(h, b.MusterX);
                 h = HashInt(h, b.MusterY);
                 h = HashInt(h, b.Plot);
                 h = HashInt(h, b.Hp);
                 h = HashInt(h, b.BuildTicksLeft);
+                h = HashInt(h, b.UpgradeTicksLeft);
                 h = HashInt(h, b.Queued);
+                h = HashInt(h, b.QueuedGuards);
                 h = HashInt(h, b.QueuedArchers);
                 h = HashInt(h, b.QueuedRiders);
                 h = HashInt(h, b.SpawnCooldown);
                 h = HashInt(h, b.Rally);
                 h = HashInt(h, b.MusterRegiment);
+                h = HashInt(h, b.MusterGuardRegiment);
                 h = HashInt(h, b.MusterArcherRegiment);
                 h = HashInt(h, b.MusterRiderRegiment);
                 h = HashInt(h, b.MusterSerial);
                 h = HashInt(h, b.MusterAnchorX);
                 h = HashInt(h, b.MusterAnchorY);
+                h = HashInt(h, b.MusterGuardAnchorX);
+                h = HashInt(h, b.MusterGuardAnchorY);
                 h = HashInt(h, b.MusterArcherAnchorX);
                 h = HashInt(h, b.MusterArcherAnchorY);
                 h = HashInt(h, b.MusterRiderAnchorX);

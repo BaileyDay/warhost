@@ -10,6 +10,8 @@ render_mode diffuse_lambert;
 //                         shadeQ (0..63) + atkQ (0..63) * 64 + flags * 4096
 //                         flags = selected (1) + moving (2) + hit_flash (4) + atk_id * 8  (atk_id: 0=none, 1=Atk1, 2=Atk2)
 //                                 + hit_level * 32  (0 = a full hit reaction, 1..7 = that many sevenths of one, fading)
+//                                 + run_blend * 256 (0..7: how far a soldier with real animation is from his idle to his run)
+//                         The whole number must stay under 2^23: the shader reads it with floor(x + 0.5), and above that a float has no halves.
 //
 //   idle_style: 0 = static (fallen bodies & gibs), 1 = Human peasant, 2 = Orc brute, 3 = Elf blade-dancer,
 //               4 = Human archer, 5 = Orc spear-thrower, 6 = Elf archer,
@@ -40,10 +42,24 @@ uniform float anim_time = -1.0;
 // body the corner belongs to, for the ragdolls: nothing here reads it).
 uniform bool painted = false;
 uniform sampler2D paint_map : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+// A model with real animation (so far the orc brute; tools/unit_convert bakes it with
+// --anim): its corners carry the bones that move them (BONE_INDICES, BONE_WEIGHTS) and
+// bone_map holds what every bone does in every frame of the unit's clips. Set on the
+// living only (SoldierLayer.Animate): the fallen and the ragdolls stay as the model
+// stands. Layout of bone_map, in whole dots: column 0 is where each bone's joint is as he
+// stands; then a column a frame, with on row 2 * bone the bone's turn (a quaternion's
+// x, y, z: w is never negative) and on the row after how far its joint has moved; the
+// last row lists the clips, one a column: first column, frames, frames a second.
+// Clip 0 is the idle, 1 the run, 2 and 3 the two attacks.
+uniform bool skinned = false;
+uniform sampler2D bone_map : filter_nearest, repeat_disable;
 
 #include "res://view/shaders/look_light.gdshaderinc"
 
-varying vec4 v_custom;
+// (flat: its fourth part is one number packed with bits up to 2^23, the same at every
+// corner of a soldier. Interpolated across a triangle, a number that size comes out a
+// little off, and its low bits are the shade.)
+varying flat vec4 v_custom;
 varying float v_local_y;
 varying vec3 v_model;       // where on the body, before any animation: blood stays put on it
 
@@ -63,6 +79,48 @@ float splat_noise(vec3 p) {
 	float b = mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), f.x),
 			mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
 	return mix(a, b, f.z);
+}
+
+// One bone at one frame: its turn, and where it puts a point given from its joint.
+vec4 bone_turn(int bone, int column) {
+	vec3 q = texelFetch(bone_map, ivec2(column, bone * 2), 0).rgb;
+	return vec4(q, sqrt(max(0.0, 1.0 - dot(q, q))));
+}
+
+vec3 turned(vec4 q, vec3 v) {
+	return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+// What one bone does at a place in a clip (two columns of bone_map and how far between
+// them): its turn, and how far its joint has moved.
+void bone_pose(int bone, ivec2 cols, float between, out vec4 turn, out vec3 moved) {
+	vec4 qa = bone_turn(bone, cols.x);
+	vec4 qb = bone_turn(bone, cols.y);
+	if (dot(qa, qb) < 0.0) {
+		qb = -qb;
+	}
+	turn = normalize(mix(qa, qb, between));
+	moved = mix(texelFetch(bone_map, ivec2(cols.x, bone * 2 + 1), 0).rgb, texelFetch(bone_map, ivec2(cols.y, bone * 2 + 1), 0).rgb, between);
+}
+
+// A bone's pose taken part of the way to another.
+void pose_toward(inout vec4 turn, inout vec3 moved, vec4 turn_to, vec3 moved_to, float amount) {
+	if (dot(turn, turn_to) < 0.0) {
+		turn_to = -turn_to;
+	}
+	turn = normalize(mix(turn, turn_to, amount));
+	moved = mix(moved, moved_to, amount);
+}
+
+// Where a looping clip is at a time: its two columns in bone_map and how far between them.
+// `listed` is the clip's entry in the last row (first column, frames, frames a second);
+// `spot` (0..1) is the soldier's own place in the loop.
+void loop_at(vec3 listed, float time, float spot, out ivec2 cols, out float between) {
+	int first = int(listed.x + 0.5);
+	int frames = max(int(listed.y + 0.5), 1);
+	float frame = mod(time * listed.z + spot * float(frames), float(frames));
+	cols = ivec2(first + int(floor(frame)) % frames, first + (int(floor(frame)) + 1) % frames);
+	between = fract(frame);
 }
 
 float hash12(vec2 p) {
@@ -290,15 +348,87 @@ void vertex() {
 		float hit_flash = mod(floor(flags / 4.0), 2.0);
 		float atk_id = mod(floor(flags / 8.0), 4.0);
 		// How strong the hit reaction still is, 1/7 to 7/7, in flags 32 to 224 (0 there: full).
-		float hit_level = floor(flags / 32.0);
+		float hit_level = mod(floor(flags / 32.0), 8.0);
 		float hit_amount = hit_flash * (hit_level > 0.5 ? hit_level / 7.0 : 1.0);
+		// How far he is from standing to running, eased by SoldierLayer over a fifth of a
+		// second when he starts or stops (only the real animation reads it).
+		float run_blend = mod(floor(flags / 256.0), 8.0) / 7.0;
 
 		float upper = smoothstep(0.25, 0.95, VERTEX.y);
 		float torso_up = smoothstep(0.50, 0.72, VERTEX.y);
 		float weapon_mask = smoothstep(0.20, 0.70, VERTEX.x) * upper;
 		float saddle_up = smoothstep(1.05, 1.40, VERTEX.y);
 
-		if (atk_id > 0.5) {
+		// Which of a model's clips this soldier is in, if it has clips, and that clip's
+		// place in bone_map. A model may have none for a state (the archer has no attack
+		// clips): then listed.y, its frames, is 0 and the bands below do that state.
+		int clip = atk_id > 1.5 ? 3 : (atk_id > 0.5 ? 2 : (moving > 0.5 ? 1 : 0));
+		vec3 listed = vec3(0.0);
+		if (skinned) {
+			listed = texelFetch(bone_map, ivec2(clip, textureSize(bone_map, 0).y - 1), 0).rgb;
+		}
+		if (listed.y > 0.5) {
+			// ==================== REAL ANIMATION: THE UNIT'S CLIPS, BY ITS BONES ====================
+			// Under everything he stands or runs: the idle and the run loop on the game's
+			// clock, each soldier at his own place in them, and he goes from one to the
+			// other by run_blend. An attack plays once through in the attack's own time on
+			// top of that, coming in over its first tenth and going out over its last. So
+			// nothing jumps: at progress 0, where SoldierLayer holds a fighter between
+			// blows, he is simply standing (and still breathing). A bone is only looked up
+			// in the clips that count at the moment: one, except during a change.
+			int last_row = textureSize(bone_map, 0).y - 1;
+			vec3 idle_listed = texelFetch(bone_map, ivec2(0, last_row), 0).rgb;
+			vec3 run_listed = texelFetch(bone_map, ivec2(1, last_row), 0).rgb;
+			float spot = fract(id * 0.6180339);
+			ivec2 idle_cols;
+			ivec2 run_cols;
+			ivec2 atk_cols = ivec2(0);
+			float idle_between;
+			float run_between;
+			float atk_between = 0.0;
+			loop_at(idle_listed, clock, spot, idle_cols, idle_between);
+			loop_at(run_listed, clock, spot, run_cols, run_between);
+			float running = run_listed.y > 0.5 ? smoothstep(0.0, 1.0, run_blend) : 0.0;
+			float striking = 0.0;
+			if (clip >= 2) {
+				int first = int(listed.x + 0.5);
+				int frames = int(listed.y + 0.5);
+				float frame = atk_t * float(frames - 1);
+				atk_cols = ivec2(first + min(int(floor(frame)), frames - 1), first + min(int(floor(frame)) + 1, frames - 1));
+				atk_between = fract(frame);
+				striking = smoothstep(0.0, 0.10, atk_t) * (1.0 - smoothstep(0.90, 1.0, atk_t));
+			}
+			vec3 at = vec3(0.0);
+			vec3 nrm = vec3(0.0);
+			for (int i = 0; i < 4; i++) {
+				float weight = BONE_WEIGHTS[i];
+				if (weight > 0.0) {
+					int bone = int(BONE_INDICES[i]);
+					vec4 turn = vec4(0.0, 0.0, 0.0, 1.0);
+					vec3 moved = vec3(0.0);
+					vec4 turn_to;
+					vec3 moved_to;
+					if (striking < 1.0) {
+						if (running < 1.0) {
+							bone_pose(bone, idle_cols, idle_between, turn, moved);
+						}
+						if (running > 0.0) {
+							bone_pose(bone, run_cols, run_between, turn_to, moved_to);
+							pose_toward(turn, moved, turn_to, moved_to, running);
+						}
+					}
+					if (striking > 0.0) {
+						bone_pose(bone, atk_cols, atk_between, turn_to, moved_to);
+						pose_toward(turn, moved, turn_to, moved_to, striking);
+					}
+					vec3 joint = texelFetch(bone_map, ivec2(0, bone * 2), 0).rgb;
+					at += (turned(turn, VERTEX - joint) + joint + moved) * weight;
+					nrm += turned(turn, NORMAL) * weight;
+				}
+			}
+			VERTEX = at;
+			NORMAL = normalize(nrm);
+		} else if (atk_id > 0.5) {
 			// ==================== FACTION ATTACK ANIMATIONS (2 EACH) ====================
 			float wind = smoothstep(0.0, 0.22, atk_t) * (1.0 - smoothstep(0.22, 0.34, atk_t));
 			float strike = smoothstep(0.20, 0.36, atk_t) * (1.0 - smoothstep(0.42, 1.0, atk_t));
@@ -372,6 +502,13 @@ void vertex() {
 				float e_cape = smoothstep(-0.20, -0.25, VERTEX.x) * smoothstep(0.30, 0.40, VERTEX.y);
 				float e_hem = e_cape * (1.0 - smoothstep(0.45, 0.74, VERTEX.y));
 				float e_body = max(smoothstep(0.60, 0.74, VERTEX.y), e_cape * (1.0 - 0.4 * e_hem));
+				float e_waist = 0.68;
+				if (piece >= 0) {
+					// The painted dancer has no cape and his belt is higher (his hips are at
+					// 0.74): he turns above it, so his tunic's skirt stays with his legs.
+					e_body = smoothstep(0.74, 0.90, VERTEX.y);
+					e_waist = 0.82;
+				}
 				// The elf strikes every 0.25 s, so it is always in one of these two. They are
 				// a forehand and a backhand cut that mirror each other: in a fight the twin
 				// blades flash back and forth across the body.
@@ -389,9 +526,9 @@ void vertex() {
 				float cl = cos(lean);
 				float sl = sin(lean);
 				float lx = VERTEX.x;
-				float ly = VERTEX.y - 0.68;
+				float ly = VERTEX.y - e_waist;
 				VERTEX.x = lx * cl - ly * sl;
-				VERTEX.y = 0.68 + lx * sl + ly * cl;
+				VERTEX.y = e_waist + lx * sl + ly * cl;
 				float cy = cos(yaw);
 				float sy = sin(yaw);
 				float tx = VERTEX.x;
@@ -399,8 +536,9 @@ void vertex() {
 				VERTEX.x = tx * cy - tz * sy;
 				VERTEX.z = tx * sy + tz * cy;
 				VERTEX.x += strike * 0.10 * e_body;
-			} else if (idle_style == 4) {
-				// Human Archer: loose, reach for the quiver, nock and draw again.
+			} else if (idle_style == 4 || (idle_style == 6 && piece >= 0)) {
+				// Human Archer, and the painted elf archer, who is stood and armed the same
+				// way: loose, reach for the quiver, nock and draw again.
 				// The model stands at full draw with an arrow on the string, and the game's
 				// arrow leaves at the first frame of the attack, so the attack starts with the
 				// release: the string snaps straight, the nocked arrow goes, the string hand
@@ -442,8 +580,10 @@ void vertex() {
 					apex_m = COLOR.b;
 					arm_m = piece == 4 ? smoothstep(-0.10, 0.12, v0.x) : 0.0;
 					bow_m = (piece == 7 ? 1.0 : (piece == 3 ? smoothstep(0.34, 0.52, v0.x) : 0.0)) * (1.0 - apex_m);
-					nock = vec3(0.20, 1.14, 0.06);
-					bow_at = vec2(0.60, 1.14);
+					// (The elf is a little taller, and holds everything that much higher: ELF_ARCHER_LIFT.)
+					float lift = idle_style == 6 ? 0.045 : 0.0;
+					nock = vec3(0.20, 1.14 + lift, 0.06);
+					bow_at = vec2(0.60, 1.14 + lift);
 				}
 
 				// The arm bends from the shoulder; the hand carries the arrow once it is nocked.
@@ -498,12 +638,26 @@ void vertex() {
 
 				float spear_m = (v0.z > 0.26 && v0.z < 0.42 && v0.y > 1.09 && v0.y < 1.33 && (v0.x < -0.2 || v0.x > 0.24)) ? 1.0 : 0.0;
 				float arm_m = (v0.z > 0.30 && v0.x > -0.1 && v0.x < 0.2 && v0.y > 1.06 && v0.y < 1.30 && col.g > col.r && col.g > col.b) ? smoothstep(1.06, 1.16, v0.y) : 0.0;
+				vec3 grip = vec3(0.12, 1.24, 0.35);
+				if (piece >= 0) {
+					// The painted spear-thrower says what his parts are: the javelin in his
+					// fist is piece 8 and his throwing arm piece 4, which goes with the hand
+					// more the further it is from his shoulder. tools/unit_convert stands him
+					// to these numbers (T_GRIP, and the shoulder it prints), and
+					// ArrowLayer.LaunchPoint is the middle of the same javelin.
+					spear_m = piece == 8 ? 1.0 : 0.0;
+					arm_m = piece == 4 ? smoothstep(0.04, 0.28, distance(v0, vec3(-0.09, 1.08, 0.15))) : 0.0;
+					grip = vec3(0.04, 1.32, 0.28);
+				}
 				VERTEX += hand * arm_m;
 				float gone = k_throw * (1.0 - smoothstep(0.44, 0.52, t));
-				VERTEX = mix(VERTEX, mix(v0, vec3(0.12, 1.24, 0.35), gone) + hand, spear_m);
+				VERTEX = mix(VERTEX, mix(v0, grip, gone) + hand, spear_m);
 				// The bundle of javelins on the back (shafts and heads behind the body) turns with
 				// the body as one piece instead of bending at the waist.
 				float bundle_m = (v0.x < -0.17 && v0.y > 0.40 && ((col.r > 0.03 && col.r < 0.08 && col.g < col.r) || col.b > col.r + 0.05)) ? 1.0 : 0.0;
+				if (piece >= 0) {
+					bundle_m = 0.0;     // (his javelins in the quiver are part of his back, all above his waist)
+				}
 				float body_w = max(torso_up, bundle_m);
 
 				// The body whips forward and turns the throwing shoulder through, then comes
@@ -1194,6 +1348,14 @@ void vertex() {
 				float held = idle_style == 11 ? max(step(0.30, VERTEX.x) * step(0.22, VERTEX.z), step(0.335, VERTEX.x) * step(0.05, VERTEX.z))
 						: smoothstep(0.42, 0.50, VERTEX.x) * smoothstep(0.09, 0.12, VERTEX.z);
 				float head_mask = smoothstep(1.14, 1.32, VERTEX.y) * smoothstep(0.05, 0.20, VERTEX.x) * (1.0 - held);
+				float neck_x = 0.22;
+				if (piece >= 0) {
+					// The painted brute stands upright with his head over his shoulders, and
+					// his shoulder plate and the head of his axe are as high as his face: his
+					// head is told from them by piece (as the farmer's is).
+					head_mask = piece == 2 ? smoothstep(1.17, 1.25, VERTEX.y) : 0.0;
+					neck_x = 0.03;
+				}
 
 				float breath = sin(clock * 1.55 + phase);
 				VERTEX.y += breath * 0.036 * upper;
@@ -1243,9 +1405,9 @@ void vertex() {
 
 				float c = cos(look);
 				float s = sin(look);
-				float hx = VERTEX.x - 0.22;
+				float hx = VERTEX.x - neck_x;
 				float hz = VERTEX.z;
-				VERTEX.x = 0.22 + hx * c - hz * s;
+				VERTEX.x = neck_x + hx * c - hz * s;
 				VERTEX.z = hx * s + hz * c;
 			} else if (move_style == 3) {
 				// The head turns as one piece from the neck up (see the human idle), keeping
@@ -1260,6 +1422,12 @@ void vertex() {
 				float e_cape = smoothstep(-0.17, -0.24, VERTEX.x) * smoothstep(0.30, 0.40, VERTEX.y);
 				float wb = idle_style == 6 ? 0.52 : 0.60;
 				float e_body = max(smoothstep(wb, wb + 0.14, VERTEX.y), e_cape);
+				if (piece >= 0) {
+					// The painted dancer: his head by piece (his long hair and the points of
+					// his swords are as high as his face), his turn above his belt.
+					head_mask = piece == 2 ? smoothstep(1.17, 1.24, VERTEX.y) : 0.0;
+					e_body = smoothstep(0.74, 0.90, VERTEX.y);
+				}
 				float cape_mask = smoothstep(-0.08, -0.35, VERTEX.x) * smoothstep(0.35, 0.70, VERTEX.y);
 
 				float breath = sin(clock * 2.3 + phase);
@@ -1329,7 +1497,7 @@ void fragment() {
 	float flags = floor(p / 4096.0);
 	float selected = mod(flags, 2.0);
 	float hit_flash = mod(floor(flags / 4.0), 2.0);
-	float hit_level = floor(flags / 32.0);
+	float hit_level = mod(floor(flags / 32.0), 8.0);
 	float hit_amount = hit_flash * (hit_level > 0.5 ? hit_level / 7.0 : 1.0);
 	// Orcs, their archers and warg riders, and goblins bleed green: the flash and the
 	// grime follow the blood.

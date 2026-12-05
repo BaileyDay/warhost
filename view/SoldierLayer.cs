@@ -17,16 +17,19 @@ namespace Warhost.View
         private static readonly string[] TeamUnitPaths =
         {
             "res://assets/units/human_farmer.glb",
-            "res://assets/units/orc.gltf",
-            "res://assets/units/elf.gltf",
+            "res://assets/units/orc_brute.glb",
+            "res://assets/units/elf_dancer.glb",
             "res://assets/units/human_bowman.glb",
-            "res://assets/units/orc_archer.glb",
-            "res://assets/units/elf_archer.glb",
+            "res://assets/units/orc_thrower.glb",
+            "res://assets/units/elf_bowman.glb",
             "res://assets/units/human_rider.glb",
             "res://assets/units/orc_rider.glb",
             "res://assets/units/elf_rider.glb",
             "res://assets/units/goblin.glb",
             "res://assets/units/goblin_shaman.glb",
+            "res://assets/units/human_guard.glb",
+            "res://assets/units/orc_ogre.glb",
+            "res://assets/units/elf_warden.glb",
         };
 
         // A painted model's picture, by model: null for the models that carry their colours
@@ -35,9 +38,15 @@ namespace Warhost.View
         private static readonly string?[] UnitPaintPaths =
         {
             "res://assets/units/human_farmer.png",
-            null, null,
+            "res://assets/units/orc_brute.png",
+            "res://assets/units/elf_dancer.png",
             "res://assets/units/human_bowman.png",
-            null, null, null, null, null, null, null,
+            "res://assets/units/orc_thrower.png",
+            "res://assets/units/elf_bowman.png",
+            null, null, null, null, null,
+            "res://assets/units/human_guard.png",
+            "res://assets/units/orc_ogre.png",
+            "res://assets/units/elf_warden.png",
         };
 
         // A lighter copy of a model, by model, for soldiers far from the camera and for the
@@ -48,19 +57,62 @@ namespace Warhost.View
         private static readonly string?[] UnitFarPaths =
         {
             "res://assets/units/human_farmer_far.glb",
-            null, null,
+            "res://assets/units/orc_brute_far.glb",
+            "res://assets/units/elf_dancer_far.glb",
             "res://assets/units/human_bowman_far.glb",
-            null, null, null, null, null, null, null,
+            "res://assets/units/orc_thrower_far.glb",
+            "res://assets/units/elf_bowman_far.glb",
+            null, null, null, null, null,
+            "res://assets/units/human_guard_far.glb",
+            "res://assets/units/orc_ogre_far.glb",
+            "res://assets/units/elf_warden_far.glb",
         };
         // The lighter copy has a picture of its own, small and in few pieces: every seam in
         // a picture is a corner stored twice, and corners are what a soldier costs to draw.
         private static readonly string?[] UnitFarPaintPaths =
         {
             "res://assets/units/human_farmer_far.png",
-            null, null,
+            "res://assets/units/orc_brute_far.png",
+            "res://assets/units/elf_dancer_far.png",
             "res://assets/units/human_bowman_far.png",
-            null, null, null, null, null, null, null,
+            "res://assets/units/orc_thrower_far.png",
+            "res://assets/units/elf_bowman_far.png",
+            null, null, null, null, null,
+            "res://assets/units/human_guard_far.png",
+            "res://assets/units/orc_ogre_far.png",
+            "res://assets/units/elf_warden_far.png",
         };
+        // A model with real animation, by model: the picture of what its bones do in each
+        // frame of its clips (tools/unit_convert bakes it with --anim, from an animation
+        // library; the model and its lighter copy carry the bones and share the picture).
+        // Null: the model is still, and the soldier shader bends it by bands of height.
+        private static readonly string?[] UnitAnimPaths =
+        {
+            "res://assets/units/human_farmer_anim.exr",
+            "res://assets/units/orc_brute_anim.exr",
+            "res://assets/units/elf_dancer_anim.exr",
+            "res://assets/units/human_bowman_anim.exr",
+            "res://assets/units/orc_thrower_anim.exr",
+            "res://assets/units/elf_bowman_anim.exr",
+            null, null, null, null, null,
+            "res://assets/units/human_guard_anim.exr",
+            "res://assets/units/orc_ogre_anim.exr",
+            "res://assets/units/elf_warden_anim.exr",
+        };
+
+        /// <summary>
+        /// Gives a living soldier's material its model's clips, if the model has them. Not
+        /// for the fallen or the ragdolls: those stay as the model stands.
+        /// </summary>
+        internal static void Animate(ShaderMaterial material, int model)
+        {
+            if (model < 0 || model >= UnitAnimPaths.Length || UnitAnimPaths[model] == null) return;
+            Texture2D? clips = GD.Load<Texture2D>(UnitAnimPaths[model]!);
+            if (clips == null) return;
+            material.SetShaderParameter("skinned", true);
+            material.SetShaderParameter("bone_map", clips);
+        }
+
         // Further from the camera than this a soldier is drawn with the lighter copy: he is
         // then under about a twentieth of the screen's height.
         private const float FarFrom = 28f;
@@ -90,7 +142,7 @@ namespace Warhost.View
         // A ranged attack starts with the release and spends the rest reloading (archers reach
         // the quiver, nock and draw; the spear-thrower fetches a javelin), so it is given time
         // to be seen: it shoots only every 2.3 to 3.8 s.
-        private static readonly float[] AttackDurations = { 0.36f, 0.50f, 0.24f, 0.60f, 0.60f, 0.50f, 0.36f, 0.44f, 0.28f, 0.28f, 0.50f };
+        private static readonly float[] AttackDurations = { 0.36f, 0.50f, 0.24f, 0.60f, 0.60f, 0.50f, 0.36f, 0.44f, 0.28f, 0.28f, 0.50f, 0.44f, 0.56f, 0.36f };
 
         /// <summary>When off, the fallen are hidden. They are still recorded, so turning it back on shows them all.</summary>
         public bool ShowDeathMarks = true;
@@ -134,6 +186,10 @@ namespace Warhost.View
         // under RunUntil to stop.
         private float[] _speedSeen = System.Array.Empty<float>();
         private bool[] _running = System.Array.Empty<bool>();
+        // How far each is from his idle to his run, 0 to 1: it follows _running over
+        // RunBlendTime, so a soldier with real animation eases into his run and out of it.
+        private float[] _runBlend = System.Array.Empty<float>();
+        private const float RunBlendTime = 0.2f;
         private const float RunFrom = 0.60f;           // m/s
         private const float RunUntil = 0.30f;
         private const float SpeedSmoothing = 0.35f;     // share of the new tick's speed taken in
@@ -190,7 +246,7 @@ namespace Warhost.View
         private int[] _bucketNext = System.Array.Empty<int>();
 
         // Per-unit static settled corpses (Infantry, Archers, Cavalry Riders, Goblins).
-        private const int FactionMeshCount = 11;
+        private const int FactionMeshCount = 14;
         private Mesh[] _unitMeshes = new Mesh[FactionMeshCount];
         private MultiMesh[] _bodyMeshes = new MultiMesh[FactionMeshCount];
         private float[][] _bodyBuffers = new float[FactionMeshCount][];
@@ -279,6 +335,7 @@ namespace Warhost.View
             _drawnFaceZ = System.Array.Empty<float>();
             _speedSeen = System.Array.Empty<float>();
             _running = System.Array.Empty<bool>();
+            _runBlend = System.Array.Empty<float>();
             _bloodRed = System.Array.Empty<float>();
             _bloodGreen = System.Array.Empty<float>();
             _bucketNext = System.Array.Empty<int>();
@@ -346,6 +403,7 @@ namespace Warhost.View
                 material.SetShaderParameter("blood_coded", true);
                 material.SetShaderParameter("anim_time", 0f);
                 Paint(material, u);
+                Animate(material, u);
                 _livingMaterials[u] = material;
 
                 _teamMeshes[u] = NewMesh(1024, _unitMeshes[u]);
@@ -397,6 +455,9 @@ namespace Warhost.View
                         "elf_rider" => 8,
                         "goblin" => 9,
                         "goblin_shaman" => 10,
+                        "human_guard" => 11,
+                        "orc_guard" => 12,
+                        "elf_guard" => 13,
                         _ => 0,
                     };
                 }
@@ -455,12 +516,19 @@ namespace Warhost.View
         /// A living soldier's flash also carries how much of it is left (hitLevel, 0..1) in
         /// sevenths above the variant (flags 32 to 224); the shader reads 0 there as a full flash.
         /// </summary>
-        public static float PackCustomA(float shade, bool selected, bool moving, bool hitFlash, int atkVariant, float atkProgress, float hitLevel = 1f)
+        public static float PackCustomA(float shade, bool selected, bool moving, bool hitFlash, int atkVariant, float atkProgress, float hitLevel = 1f, float runBlend = 0f)
         {
             int shadeQ = Mathf.Clamp((int)(shade * 63f + 0.5f), 0, 63);
             int atkQ = Mathf.Clamp((int)(atkProgress * 63f + 0.5f), 0, 63);
             int levelQ = hitFlash ? Mathf.Clamp(Mathf.CeilToInt(hitLevel * 7f), 1, 7) : 0;
-            int flags = (selected ? 1 : 0) + (moving ? 2 : 0) + (hitFlash ? 4 : 0) + (atkVariant * 8) + levelQ * 32;
+            // How far a living soldier is from his idle to his run, in sevenths, above the
+            // rest (flags 256 to 1792): the real animation goes from one clip to the other by
+            // it. No more bits than these three: the whole number must stay under 2^23,
+            // because the shader reads it with floor(x + 0.5) and above that a float has no
+            // halves (with four bits every running soldier was drawn black). The fallen
+            // leave it 0: their pose number is read from the same bits.
+            int runQ = Mathf.Clamp((int)(runBlend * 7f + 0.5f), 0, 7);
+            int flags = (selected ? 1 : 0) + (moving ? 2 : 0) + (hitFlash ? 4 : 0) + (atkVariant * 8) + levelQ * 32 + runQ * 256;
             return flags * 4096f + atkQ * 64f + shadeQ;
         }
 
@@ -480,6 +548,7 @@ namespace Warhost.View
             System.Array.Resize(ref _drawnFaceZ, cap);
             System.Array.Resize(ref _speedSeen, cap);
             System.Array.Resize(ref _running, cap);
+            System.Array.Resize(ref _runBlend, cap);
             System.Array.Resize(ref _bloodRed, cap);
             System.Array.Resize(ref _bloodGreen, cap);
             System.Array.Resize(ref _bucketNext, cap);
@@ -735,22 +804,28 @@ namespace Warhost.View
         // For the mounts it is the mount's trunk: they go down on their flank.
         private static readonly Vector3[] CoreMin =
         {
-            new Vector3(-0.22f, 0f, -0.25f), new Vector3(-0.24f, 0f, -0.30f), new Vector3(-0.22f, 0f, -0.22f),
-            new Vector3(-0.24f, 0f, -0.25f), new Vector3(-0.28f, 0f, -0.30f), new Vector3(-0.22f, 0f, -0.18f),
+            new Vector3(-0.22f, 0f, -0.25f), new Vector3(-0.20f, 0f, -0.32f), new Vector3(-0.14f, 0f, -0.22f),
+            new Vector3(-0.24f, 0f, -0.25f), new Vector3(-0.18f, 0f, -0.26f), new Vector3(-0.16f, 0f, -0.20f),
             new Vector3(-0.85f, 0f, -0.30f), new Vector3(-0.85f, 0f, -0.30f), new Vector3(-0.75f, 0f, -0.28f),
             new Vector3(-0.14f, 0f, -0.20f), new Vector3(-0.15f, 0f, -0.22f),
+            new Vector3(-0.18f, 0f, -0.35f),
+            new Vector3(-0.38f, 0f, -0.56f),
+            new Vector3(-0.17f, 0f, -0.21f),
         };
         private static readonly Vector3[] CoreMax =
         {
-            new Vector3(0.25f, 1.48f, 0.25f), new Vector3(0.36f, 1.50f, 0.30f), new Vector3(0.18f, 1.45f, 0.22f),
-            new Vector3(0.22f, 1.50f, 0.25f), new Vector3(0.34f, 1.55f, 0.30f), new Vector3(0.15f, 1.42f, 0.20f),
+            new Vector3(0.25f, 1.48f, 0.25f), new Vector3(0.27f, 1.52f, 0.32f), new Vector3(0.17f, 1.46f, 0.22f),
+            new Vector3(0.22f, 1.50f, 0.25f), new Vector3(0.20f, 1.45f, 0.26f), new Vector3(0.16f, 1.42f, 0.20f),
             new Vector3(0.85f, 1.35f, 0.30f), new Vector3(0.85f, 1.30f, 0.30f), new Vector3(0.75f, 1.33f, 0.28f),
             new Vector3(0.22f, 1.08f, 0.20f), new Vector3(0.25f, 1.25f, 0.22f),
+            new Vector3(0.41f, 1.55f, 0.36f),
+            new Vector3(0.54f, 2.04f, 0.71f),
+            new Vector3(0.37f, 1.62f, 0.38f),
         };
 
         // How hard gravity tips each model over: shorter bodies go over faster, and a mount
         // carrying its rider is slower than a man.
-        private static readonly float[] PullScale = { 1f, 0.95f, 1f, 1f, 0.95f, 1f, 0.8f, 0.8f, 0.8f, 1.25f, 1.15f };
+        private static readonly float[] PullScale = { 1f, 0.95f, 1f, 1f, 0.95f, 1f, 0.8f, 0.8f, 0.8f, 1.25f, 1.15f, 0.95f, 0.85f, 0.98f };
 
         private static bool IsMounted(int unit)
         {
@@ -960,6 +1035,7 @@ namespace Warhost.View
                     _drawnFaceZ[i] = 0f;
                     _speedSeen[i] = 0f;
                     _running[i] = false;
+                    _runBlend[i] = 0f;
                     continue;
                 }
 
@@ -1060,6 +1136,7 @@ namespace Warhost.View
                 _drawnFaceZ[i] = fz;
 
                 bool isMoving = _running[i];
+                _runBlend[i] = firstSnapshot ? (isMoving ? 1f : 0f) : Mathf.MoveToward(_runBlend[i], isMoving ? 1f : 0f, dt / RunBlendTime);
 
                 buffer[o + 0] = fx; buffer[o + 1] = 0f; buffer[o + 2] = -fz; buffer[o + 3] = x;
                 buffer[o + 4] = 0f; buffer[o + 5] = 1f; buffer[o + 6] = 0f; buffer[o + 7] = 0f;
@@ -1070,7 +1147,7 @@ namespace Warhost.View
                 buffer[o + 12] = c.R;
                 buffer[o + 13] = c.G;
                 buffer[o + 14] = c.B;
-                buffer[o + 15] = PackCustomA(health, i < picked.Length && picked[i], isMoving, hitFlash, atkVar, atkProg, hitLevel);
+                buffer[o + 15] = PackCustomA(health, i < picked.Length && picked[i], isMoving, hitFlash, atkVar, atkProg, hitLevel, _runBlend[i]);
             }
 
             for (int t = 0; t < teamCount; t++)

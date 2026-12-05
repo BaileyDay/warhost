@@ -50,6 +50,9 @@ namespace Warhost.Sim
         public int RiderShare;
         /// <summary>It saves up for a stables once it holds this many mines, or the match is this old. Always after the range.</summary>
         public int StablesAtMines, StablesByTick;
+        /// <summary>Whether this difficulty upgrades Barracks to Tier 2, and the tick by which it actively saves for it.</summary>
+        public bool UsesTier2;
+        public int Tier2ByTick;
 
         // ---- mines ----
         /// <summary>Mines it goes after at once.</summary>
@@ -109,9 +112,10 @@ namespace Warhost.Sim
                     p.MaxBarracks = 2; p.BuildReserve = 300; p.SaveWhenAhead = 0;
                     p.ArcherShare = 15; p.RangeAtMines = 1; p.RangeByTick = 2400;
                     p.RiderShare = 10; p.StablesAtMines = 2; p.StablesByTick = 4800;
+                    p.UsesTier2 = false; p.Tier2ByTick = 0;
                     p.MineParties = 1; p.ChecksMineGuards = false;
                     p.DefendRadius = 0; p.RecallRadius = 0;
-                    p.FirstAttackTick = 6000; p.AttackMin = 400; p.AttackRatio = 0; p.AttackAnyway = 400;
+                    p.FirstAttackTick = 6000; p.AttackMin = 300; p.AttackRatio = 0; p.AttackAnyway = 300;
                     p.MinesFirstUntil = 0;          // it does not look at the map: the five minutes are its only rule
                     p.Gathers = false; p.ReinforceSize = 20; p.RetreatPercent = 0; p.PicksWeakest = false;
                     break;
@@ -120,23 +124,25 @@ namespace Warhost.Sim
                     // comes home when its town is threatened, attacks the weakest side with
                     // everything at once and only when it should win, and knows when to leave.
                     p.ThinkEvery = 20;
-                    p.MaxBarracks = 2; p.BuildReserve = 0; p.SaveWhenAhead = 100;
+                    p.MaxBarracks = 3; p.BuildReserve = 0; p.SaveWhenAhead = 100;
                     p.ArcherShare = 30; p.RangeAtMines = 1; p.RangeByTick = 3600;
                     p.RiderShare = 10; p.StablesAtMines = 3; p.StablesByTick = 8400;
+                    p.UsesTier2 = true; p.Tier2ByTick = 7500;
                     p.MineParties = 3; p.ChecksMineGuards = true;
                     p.DefendRadius = 90; p.RecallRadius = 250;
-                    p.FirstAttackTick = 0; p.AttackMin = 200; p.AttackRatio = 130; p.AttackAnyway = 900;
+                    p.FirstAttackTick = 0; p.AttackMin = 200; p.AttackRatio = 120; p.AttackAnyway = 800;
                     p.MinesFirstUntil = 7200;
-                    p.Gathers = true; p.ReinforceSize = 200; p.RetreatPercent = 35; p.PicksWeakest = true;
+                    p.Gathers = true; p.ReinforceSize = 180; p.RetreatPercent = 35; p.PicksWeakest = true;
                     break;
                 default:
                     p.ThinkEvery = 40;
                     p.MaxBarracks = 2; p.BuildReserve = 100; p.SaveWhenAhead = 90;
                     p.ArcherShare = 25; p.RangeAtMines = 2; p.RangeByTick = 6000;
                     p.RiderShare = 10; p.StablesAtMines = 3; p.StablesByTick = 9600;
+                    p.UsesTier2 = true; p.Tier2ByTick = 11000;
                     p.MineParties = 2; p.ChecksMineGuards = true;
                     p.DefendRadius = 70; p.RecallRadius = 150;
-                    p.FirstAttackTick = 0; p.AttackMin = 250; p.AttackRatio = 110; p.AttackAnyway = 700;
+                    p.FirstAttackTick = 0; p.AttackMin = 240; p.AttackRatio = 110; p.AttackAnyway = 700;
                     p.MinesFirstUntil = 7200;
                     p.Gathers = true; p.ReinforceSize = 120; p.RetreatPercent = 0; p.PicksWeakest = false;
                     break;
@@ -181,8 +187,8 @@ namespace Warhost.Sim
         private const int TargetTie = 30;               // enemies whose scores (metres) are this close are as good as each other to march on
         private const int MaxMineParties = 4;
         private const int MaxGarrisons = 2;             // goblin camps it will keep a regiment standing on
-        private const int FarmPlots = 2;                // plots it keeps for farms: with six plots, two barracks, a range and a stables leave two
-        private const int FarmWhenFreeBelow = 60;       // food to spare, under which it puts up another farm: about 15 seconds of one barracks
+        private const int FarmPlots = 1;                // plots it keeps for farms: one farm can stack 3 extra-field upgrades (2,000 food)
+        private const int ShareHysteresis = 3;          // +-3% deadband on AutoTrain ratios to stop every-tick toggling
 
         private enum Phase : byte
         {
@@ -259,42 +265,72 @@ namespace Warhost.Sim
 
         // ---- looking ------------------------------------------------------------------------------
 
-        /// <summary>Counts what it has of each unit, and any enemy close to its town.</summary>
+        /// <summary>Food-weighted strength of one unit type (1 for T1 foot/archers, 2 for Riders and T2 Guards).</summary>
+        private static int FoodWeight(Simulation sim, byte unitType)
+        {
+            if (unitType >= sim.Config.Units.Length) return 1;
+            int food = sim.Config.Units[unitType].Food;
+            return food > 0 ? food : 1;
+        }
+
+        /// <summary>Food-weighted strength of a regiment.</summary>
+        private static int RegimentPower(Simulation sim, Regiment reg)
+        {
+            return reg.Count * FoodWeight(sim, reg.UnitType);
+        }
+
+        /// <summary>Food-weighted strength of a whole side (O(1) via Simulation.FoodUsed).</summary>
+        private static int TeamPower(Simulation sim, int team)
+        {
+            int food = sim.FoodUsed(team);
+            return food > 0 ? food : sim.AliveCount(team);
+        }
+
+        /// <summary>Counts what it has of each unit (food-weighted), and any enemy close to its town.</summary>
         private void LookAround(Simulation sim, TeamState me)
         {
             var regiments = sim.Regiments;
             for (int l = 0; l < _have.Length; l++) _have[l] = 0;
             long near2 = Square(Metres(_p.DefendRadius));
-            long sumX = 0, sumY = 0;
+            long nearestThreat2 = long.MaxValue;
             _threatCount = 0;
 
+            int baseUnit = me.UnitType;
+            int guardUnit = sim.Config.FindGuardFor(baseUnit);
+            int archerUnit = sim.Config.FindArcherFor(baseUnit);
+            int riderUnit = sim.Config.FindRiderFor(baseUnit);
             for (int r = 0; r < regiments.Length; r++)
             {
                 Regiment reg = regiments[r];
                 if (!reg.Alive) continue;
+                int weight = FoodWeight(sim, reg.UnitType);
                 if (reg.Team == Team)
                 {
-                    for (int l = 0; l < _lines.Length; l++)
+                    int power = (reg.Count + reg.EnRoute) * weight;
+                    if (reg.UnitType == baseUnit || (guardUnit >= 0 && reg.UnitType == guardUnit)) _have[0] += power;
+                    else if (reg.UnitType == archerUnit) _have[1] += power;
+                    else if (reg.UnitType == riderUnit) _have[2] += power;
+                }
+                else if (_p.DefendRadius > 0 && reg.Count > 0 && !sim.IsDefeated(reg.Team))
+                {
+                    long d2 = Distance2(reg.CentroidX, reg.CentroidY, me.TownX, me.TownY);
+                    if (d2 <= near2)
                     {
-                        if (reg.UnitType == UnitOf(sim, me, _lines[l].Kind)) { _have[l] += reg.Count + reg.EnRoute; break; }
+                        _threatCount += reg.Count * weight;
+                        // Target the nearest threatening enemy regiment rather than averaging opposite-side
+                        // threats onto the blocked HQ footprint.
+                        if (d2 < nearestThreat2)
+                        {
+                            nearestThreat2 = d2;
+                            _threatX = reg.CentroidX;
+                            _threatY = reg.CentroidY;
+                        }
                     }
                 }
-                else if (_p.DefendRadius > 0 && reg.Count > 0 && !sim.IsDefeated(reg.Team)
-                    && Distance2(reg.CentroidX, reg.CentroidY, me.TownX, me.TownY) <= near2)
-                {
-                    _threatCount += reg.Count;
-                    sumX += (long)reg.CentroidX * reg.Count;
-                    sumY += (long)reg.CentroidY * reg.Count;
-                }
-            }
-            if (_threatCount > 0)
-            {
-                _threatX = (int)(sumX / _threatCount);
-                _threatY = (int)(sumY / _threatCount);
             }
 
-            _hungry = sim.FoodFree(Team) < FarmWhenFreeBelow;
-            _full = false;          // settled in the town, which knows whether there is room for a farm
+            _hungry = false;        // settled in RunTheTown once active production is known
+            _full = false;          // settled in RunTheTown once plots & farm upgrades are known
         }
 
         private bool Threatened { get { return _threatCount >= ThreatSize; } }
@@ -336,14 +372,18 @@ namespace Warhost.Sim
             Span<int> standing = stackalloc int[_lines.Length];
             Span<int> working = stackalloc int[_lines.Length];
             bool underway = false, farmUnderway = false;
-            int farms = 0;
+            int farms = 0, farmFields = 0, farmUpgradeCandidate = -1;
+            int barracksT2 = 0, barracksUpgrading = 0, upgradeCandidate = -1;
+            int farmMaxTier = 1 + sim.Config.FarmMaxUpgrades;
             for (int id = 0; id < buildings.Length; id++)
             {
                 Building b = buildings[id];
                 if (b.Team == Team && b.Alive && b.Kind == BuildingKind.Farm)
                 {
                     farms++;
-                    if (b.BuildTicksLeft > 0) farmUnderway = true;
+                    farmFields += b.Tier;
+                    if (b.BuildTicksLeft > 0 || b.UpgradeTicksLeft > 0) farmUnderway = true;
+                    else if (b.Working && b.Tier < farmMaxTier && farmUpgradeCandidate < 0) farmUpgradeCandidate = id;
                 }
                 if (b.Team != Team || !b.Trains || !b.Alive) continue;
                 for (int l = 0; l < _lines.Length; l++)
@@ -351,6 +391,12 @@ namespace Warhost.Sim
                     if (_lines[l].Kind != b.Kind) continue;
                     standing[l]++;
                     if (b.Working) working[l]++;
+                }
+                if (b.Kind == BuildingKind.Barracks && b.Working)
+                {
+                    if (b.Tier >= 2) barracksT2++;
+                    else if (b.UpgradeTicksLeft > 0) barracksUpgrading++;
+                    else if (upgradeCandidate < 0) upgradeCandidate = id;
                 }
                 if (b.BuildTicksLeft > 0) underway = true;
             }
@@ -361,6 +407,10 @@ namespace Warhost.Sim
 
             int gold = sim.Gold(Team);
             int freePlots = sim.FreePlots(Team);
+            int workingTotal = 0;
+            for (int l = 0; l < _lines.Length; l++) workingTotal += working[l];
+            // Scale the farm lead-time with active production so multi-building towns don't hit food cap.
+            _hungry = sim.FoodFree(Team) < 45 + workingTotal * 30;
 
             // Farms. When its army has grown to nearly what it can feed, the next coins go
             // on a farm: gold is no use to a side that can train nobody with it. It stops
@@ -375,16 +425,26 @@ namespace Warhost.Sim
             for (int l = 0; l < _lines.Length; l++) if (standing[l] == 0) unbuilt++;
             int secondBarracks = standing[0] == 1 && _lines[0].Max >= 2 ? 1 : 0;
             bool roomForFarm = freePlots > unbuilt + secondBarracks;
-            bool wantsFarm = _hungry && !farmUnderway && roomForFarm && standing[0] > 0 && !Threatened;
-            bool savingForFarm = wantsFarm && gold < sim.Config.FarmCost;
+            bool canExpandFood = farmUpgradeCandidate >= 0 || roomForFarm;
+            bool wantsFarm = _hungry && !farmUnderway && canExpandFood && standing[0] > 0 && !Threatened;
+            int farmPrice = farmUpgradeCandidate >= 0 ? sim.Config.FarmUpgradeCost : sim.Config.FarmCost;
+            bool savingForFarm = wantsFarm && gold < farmPrice;
             if (wantsFarm && !savingForFarm)
             {
-                sim.Enqueue(Command.Build(_tick, Team, _sequence++, BuildingKind.Farm));
-                gold -= sim.Config.FarmCost;
-                freePlots--;
+                if (farmUpgradeCandidate >= 0)
+                {
+                    sim.Enqueue(Command.UpgradeBarracks(_tick, Team, _sequence++, farmUpgradeCandidate));
+                    gold -= sim.Config.FarmUpgradeCost;
+                }
+                else
+                {
+                    sim.Enqueue(Command.Build(_tick, Team, _sequence++, BuildingKind.Farm));
+                    gold -= sim.Config.FarmCost;
+                    freePlots--;
+                }
                 farmUnderway = true;
             }
-            _full = _hungry && !farmUnderway && !roomForFarm;
+            _full = _hungry && !farmUnderway && !canExpandFood;
 
             // What to build next, one thing at a time. A line it has nothing of comes first
             // and is worth going without soldiers for; a spare of something it already has
@@ -402,23 +462,22 @@ namespace Warhost.Sim
                     // Not with the enemy at the gates, and (for a player who looks) not while
                     // the strongest enemy has the bigger army: then every coin goes on soldiers.
                     // Without a barracks there is nothing else to spend on.
-                    int mine = sim.AliveCount(Team), strongest = 0;
+                    int mine = TeamPower(sim, Team), strongest = 0;
                     for (int t = 0; t < sim.TeamCount; t++)
                     {
                         if (t == Team || sim.IsDefeated(t) || !sim.TeamInfo(t).HasTown) continue;
-                        if (sim.AliveCount(t) > strongest) strongest = sim.AliveCount(t);
+                        int p = TeamPower(sim, t);
+                        if (p > strongest) strongest = p;
                     }
-                    // That caution has a time limit, the same "by this tick" that unlocks the
-                    // building whatever the mines: past it, it builds regardless. Without a
-                    // limit two even sides each stopped saving the moment the other pulled a
-                    // soldier ahead, spent what they had put by, and neither ever built
-                    // anything (measured: no range in a whole match).
                     bool overdue = _tick >= DeadlineOf(_lines[want].Kind);
                     bool behind = !overdue && (long)mine * 100 < (long)strongest * _p.SaveWhenAhead;
                     saving = standing[0] == 0 || (!Threatened && !behind);
-                    if (saving && gold >= CostOf(sim, _lines[want].Kind))
+                    int price = CostOf(sim, _lines[want].Kind);
+                    if (saving && gold >= price)
                     {
                         sim.Enqueue(Command.Build(_tick, Team, _sequence++, _lines[want].Kind));
+                        gold -= price;
+                        freePlots--;
                         saving = false;
                     }
                 }
@@ -430,34 +489,85 @@ namespace Warhost.Sim
                     for (int l = 0; l < _lines.Length && freePlots > kept && !wantsFarm; l++)
                     {
                         if (standing[l] == 0 || standing[l] >= _lines[l].Max) continue;
-                        if (gold < CostOf(sim, _lines[l].Kind) + _p.BuildReserve + 100) continue;
+                        int price = CostOf(sim, _lines[l].Kind);
+                        if (gold < price + _p.BuildReserve + 100) continue;
                         sim.Enqueue(Command.Build(_tick, Team, _sequence++, _lines[l].Kind));
+                        gold -= price;
+                        freePlots--;
                         break;
                     }
                 }
             }
 
-            // Training. Every building keeps at it, except while saving, and except a line
-            // that has already supplied more than its share of the army: that one waits
-            // for the others to catch up. And the staple waits while any other line is
-            // short of its share. Without that a dearer unit would never be trained at
-            // all: gold comes in a little at a time, and the cheap lines would take every
-            // coin before it had added up to the dear one's price. This is what holds the mix.
+            // Tier 2 Barracks upgrade: Easy stays on T1; Medium/Hard actively save for their
+            // first T2 Barracks once core tech is up and the deadline is reached (or surplus gold
+            // is available), and upgrade a second barracks late-game as a gold sink.
+            bool savingForT2 = false;
+            if (_p.UsesTier2 && upgradeCandidate >= 0 && barracksUpgrading == 0 && !Threatened && !wantsFarm && !saving
+                && sim.Config.FindGuardFor(me.UnitType) >= 0)
+            {
+                bool firstReady = unbuilt == 0 && barracksT2 == 0;
+                bool wantFirst = firstReady && (_tick >= _p.Tier2ByTick || gold >= sim.Config.BarracksTier2Cost + 100);
+                bool wantSecond = barracksT2 >= 1 && farmFields >= 2 && gold >= sim.Config.BarracksTier2Cost + 500;
+                if (wantFirst || wantSecond)
+                {
+                    if (gold >= sim.Config.BarracksTier2Cost)
+                    {
+                        sim.Enqueue(Command.UpgradeBarracks(_tick, Team, _sequence++, upgradeCandidate));
+                        gold -= sim.Config.BarracksTier2Cost;
+                    }
+                    else if (wantFirst)
+                    {
+                        savingForT2 = true;
+                    }
+                }
+            }
+
+            // Training. Keep each line near its target share with a +-ShareHysteresis deadband
+            // so AutoTrain does not oscillate every think tick, and hold cheaper 5g buildings
+            // when a dearer building (T2 Barracks 18g, Stables 10g) needs gold to avoid starvation.
             int army = 0;
             for (int l = 0; l < _have.Length; l++) army += _have[l];
+            int foodFree = sim.FoodFree(Team);
             bool othersShort = false;
+            bool stablesShort = false;
             for (int l = 1; l < _lines.Length; l++)
             {
-                if (working[l] > 0 && (long)_have[l] * 100 < (long)army * _lines[l].Share) othersShort = true;
+                if (working[l] == 0) continue;
+                int eats = sim.FoodOf(_lines[l].Kind, Team);
+                if (foodFree < eats) continue;
+                if ((long)_have[l] * 100 < (long)army * (_lines[l].Share - 2))
+                {
+                    othersShort = true;
+                    if (_lines[l].Kind == BuildingKind.Stables) stablesShort = true;
+                }
             }
+            bool starveT2 = barracksT2 > 0 && !othersShort && gold < sim.Config.GuardCost && foodFree >= 2;
+            bool starveStables = stablesShort && gold < sim.Config.RiderCost;
             for (int id = 0; id < buildings.Length; id++)
             {
                 Building b = buildings[id];
-                if (b.Team != Team || !b.Trains || !b.Working) continue;
+                if (b.Team != Team || !b.Trains || !b.Alive) continue;
+                // Rally rear-plot buildings to the front of the town so recruits gather forward.
+                if (!b.Waypoint)
+                    sim.Enqueue(Command.RallyPoint(_tick, Team, _sequence++, id, Fix.FromRaw(me.ApproachX), Fix.FromRaw(me.ApproachY)));
+
                 int line = 0;
                 for (int l = 0; l < _lines.Length; l++) if (_lines[l].Kind == b.Kind) line = l;
-                bool held = line == 0 ? othersShort : (long)_have[line] * 100 > (long)army * _lines[line].Share;
-                bool on = !saving && !savingForFarm && !held;
+                bool held;
+                if (line == 0)
+                {
+                    held = othersShort || (b.Tier < 2 && starveT2);
+                }
+                else
+                {
+                    int targetShare = _lines[line].Share;
+                    // Hysteresis: if already on, keep on until share + band; if off, stay off until share - band.
+                    int limit = b.AutoTrain ? targetShare + ShareHysteresis : targetShare - ShareHysteresis;
+                    held = (long)_have[line] * 100 > (long)army * limit;
+                    if (line == 1 && starveStables) held = true;
+                }
+                bool on = !saving && !savingForFarm && !savingForT2 && !held;
                 if (b.AutoTrain != on) sim.Enqueue(Command.ToBarracks(_tick, Team, _sequence++, CommandType.AutoTrain, id, on ? 1 : 0));
             }
         }
@@ -495,13 +605,14 @@ namespace Warhost.Sim
                 else if (_phase == Phase.Gather && reg.GoalX == _gatherX && reg.GoalY == _gatherY) role[r] = InWave;
             }
 
-            // Parties already at a mine keep at it; then the town is seen to; then anyone
-            // left over may be sent to a mine nobody is on.
+            // Parties already at a mine keep at it; then the town is seen to; then (if the
+            // town is safe) anyone left over may be sent to a mine nobody is on.
             TakeMines(sim, me, role, sendNew: false);
             DefendTheTown(sim, me, role);
-            TakeMines(sim, me, role, sendNew: true);
+            if (!Threatened) TakeMines(sim, me, role, sendNew: true);
             if (Threatened && _phase == Phase.Gather) SetPhase(Phase.BuildUp);      // the gathering was called home
             PressTheAttack(sim, me, role);
+            GuardIdleHome(sim, me, role);
         }
 
         private void SetPhase(Phase phase)
@@ -510,42 +621,58 @@ namespace Warhost.Sim
             _phaseSince = _tick;
         }
 
-        /// <summary>An enemy near the town: everything within call goes for them.</summary>
+        /// <summary>Puts idle home regiments in Guard stance so they fight enemies approaching the town instead of sitting in passive Hold.</summary>
+        private void GuardIdleHome(Simulation sim, TeamState me, Span<byte> role)
+        {
+            var regiments = sim.Regiments;
+            long home2 = Square(Metres(100));
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (role[r] != Free) continue;
+                Regiment reg = regiments[r];
+                if (reg.Mode != RegimentMode.Hold || !reg.Arrived) continue;
+                if (Distance2(reg.CentroidX, reg.CentroidY, me.TownX, me.TownY) > home2) continue;
+                sim.Enqueue(Command.Guard(_tick, Team, _sequence++, r));
+            }
+        }
+
+        /// <summary>An enemy near the town: everything within call (including nearby mine parties) goes for them.</summary>
         private void DefendTheTown(Simulation sim, TeamState me, Span<byte> role)
         {
             if (!Threatened) return;
             var regiments = sim.Regiments;
             long call2 = Square(Metres(_p.RecallRadius));
             long same2 = Square(Metres(20));
+            int recalledWave = 0;
             for (int r = 0; r < regiments.Length; r++)
             {
-                if (role[r] != Free && role[r] != InWave) continue;
+                if (role[r] != Free && role[r] != InWave && role[r] != OnMine) continue;
                 Regiment reg = regiments[r];
-                if (reg.Count < ArmyRegimentSize) continue;
+                if (reg.Count < 5) continue;
                 if (Distance2(reg.CentroidX, reg.CentroidY, me.TownX, me.TownY) > call2) continue;
+                if (role[r] == InWave) recalledWave += RegimentPower(sim, reg);
                 role[r] = Defending;
-                // Already on its way there: let it get on with it. A fresh order every look
-                // would have it working out a new route every second.
-                if (Distance2(reg.GoalX, reg.GoalY, _threatX, _threatY) <= same2) continue;
-                sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(_threatX), Fix.FromRaw(_threatY), attack: true));
+                bool ranged = IsRanged(sim, reg.UnitType);
+                int gx = _threatX, gy = _threatY;
+                if (ranged) OffsetToward(ref gx, ref gy, me.TownX, me.TownY, 16);
+                if (Distance2(reg.GoalX, reg.GoalY, gx, gy) <= same2) continue;
+                if (ranged && reg.Formation != Formation.Wide)
+                    sim.Enqueue(Command.SetFormation(_tick, Team, _sequence++, r, Formation.Wide));
+                sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(gx), Fix.FromRaw(gy), attack: true));
             }
+            if (recalledWave > 0 && _launchStrength > recalledWave) _launchStrength -= recalledWave;
         }
 
-        /// <summary>Sends a party to each of the nearest mines it does not hold and nobody of its is heading for.</summary>
-        /// <param name="sendNew">False: only note which regiments are already on a mine. True: also send parties to mines nobody is on.</param>
+        /// <summary>Sends parties to mines/camps it wants, combining regiments when needed and defending mines being stolen.</summary>
         private void TakeMines(Simulation sim, TeamState me, Span<byte> role, bool sendNew)
         {
             var regiments = sim.Regiments;
             var points = sim.CapturePoints;
             int parties = _p.MineParties < MaxMineParties ? _p.MineParties : MaxMineParties;
-            Span<int> wanted = stackalloc int[MaxMineParties + MaxGarrisons];
+            Span<int> wanted = stackalloc int[MaxMineParties + MaxGarrisons + 2];
             int wantedCount = 0;
 
-            // A goblin camp is a mine that fights back: it pays twice as much, the goblins
-            // on it must be beaten first, and more of them come every so often for ever,
-            // who take it back if nobody is standing there. So a camp it holds keeps a
-            // regiment on it (an ordinary mine is taken and left), and a player too
-            // careless to count a mine's guards leaves camps alone altogether.
+            // 1. Owned Goblin Camps (need a permanent garrison) and owned mines actively being stolen.
             if (_p.ChecksMineGuards)
             {
                 for (int p = 0; p < points.Length && wantedCount < MaxGarrisons; p++)
@@ -553,11 +680,31 @@ namespace Warhost.Sim
                     if (points[p].Kind == CapturePointKind.GoblinCamp && points[p].Owner == Team) wanted[wantedCount++] = p;
                 }
             }
+            for (int p = 0; p < points.Length && wantedCount < wanted.Length; p++)
+            {
+                if (points[p].Owner == Team && points[p].Taker >= 0 && points[p].Taker != Team && points[p].Progress > 0)
+                {
+                    bool dup = false;
+                    for (int k = 0; k < wantedCount; k++) dup |= wanted[k] == p;
+                    if (!dup) wanted[wantedCount++] = p;
+                }
+            }
 
-            for (int n = 0; n < parties; n++)
+            // Total available melee/rider power for filtering out mines we cannot possibly take yet.
+            int availPower = 0;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (role[r] != Free) continue;
+                if (IsRanged(sim, regiments[r].UnitType)) continue;
+                availPower += RegimentPower(sim, regiments[r]);
+            }
+
+            // 2. Nearest high-value unowned mines (discounting neutral mines and goblin camps).
+            long guard2 = Square(Metres(GuardRadius));
+            for (int n = 0; n < parties && wantedCount < wanted.Length; n++)
             {
                 int best = -1;
-                long bestDistance = long.MaxValue;
+                long bestScore = long.MaxValue;
                 for (int p = 0; p < points.Length; p++)
                 {
                     if (points[p].Owner == Team) continue;
@@ -565,65 +712,106 @@ namespace Warhost.Sim
                     bool taken = false;
                     for (int k = 0; k < wantedCount; k++) taken |= wanted[k] == p;
                     if (taken) continue;
-                    long d = Distance2(points[p].X, points[p].Y, me.TownX, me.TownY);
-                    if (d < bestDistance) { bestDistance = d; best = p; }
+
+                    int needCheck = MineNeed(sim, points[p], guard2);
+                    if (sendNew && _p.ChecksMineGuards && needCheck > availPower && availPower > 0)
+                    {
+                        // Skip heavily guarded mines we cannot beat so they don't hog a MineParties slot,
+                        // unless we already have a party heading there.
+                        bool hasParty = false;
+                        for (int r = 0; r < regiments.Length; r++)
+                        {
+                            if ((role[r] == Free || role[r] == OnMine) && regiments[r].GoalX == points[p].X && regiments[r].GoalY == points[p].Y)
+                            { hasParty = true; break; }
+                        }
+                        if (!hasParty) continue;
+                    }
+
+                    long d2 = Distance2(points[p].X, points[p].Y, me.TownX, me.TownY);
+                    long score = (long)(Fix.SqrtFloor((ulong)d2) >> Fix.FractionalBits);
+                    if (points[p].Owner < 0 && points[p].Kind == CapturePointKind.Mine) score -= 80;
+                    else if (points[p].Kind == CapturePointKind.GoblinCamp) score -= 50;
+                    if (score < bestScore) { bestScore = score; best = p; }
                 }
                 if (best < 0) break;
                 wanted[wantedCount++] = best;
             }
 
-            long guard2 = Square(Metres(GuardRadius));
             for (int k = 0; k < wantedCount; k++)
             {
                 CapturePoint point = points[wanted[k]];
-                bool covered = false;
-                for (int r = 0; r < regiments.Length && !covered; r++)
+                int need = MineNeed(sim, point, guard2);
+                int coveredPower = 0;
+                for (int r = 0; r < regiments.Length; r++)
                 {
                     if (role[r] != Free && role[r] != OnMine) continue;
                     Regiment reg = regiments[r];
-                    if (reg.Count >= 10 && reg.GoalX == point.X && reg.GoalY == point.Y)
+                    if (reg.GoalX == point.X && reg.GoalY == point.Y)
                     {
-                        covered = true;
                         role[r] = OnMine;
+                        coveredPower += RegimentPower(sim, reg);
+                        if (point.Kind == CapturePointKind.GoblinCamp && reg.Arrived && reg.Mode == RegimentMode.Hold)
+                            sim.Enqueue(Command.Guard(_tick, Team, _sequence++, r));
                     }
                 }
-                if (covered || !sendNew) continue;
+                if (coveredPower >= need || !sendNew) continue;
 
-                // How many it takes. A careless player sends the least; a careful one counts who is there.
-                int need = MinPartySize;
-                if (_p.ChecksMineGuards)
-                {
-                    int guard = 0;
-                    for (int r = 0; r < regiments.Length; r++)
-                    {
-                        Regiment reg = regiments[r];
-                        if (!reg.Alive || reg.Team == Team || reg.Count == 0) continue;
-                        if (Distance2(reg.CentroidX, reg.CentroidY, point.X, point.Y) <= guard2) guard += reg.Count;
-                    }
-                    if (guard * 5 / 4 > need) need = guard * 5 / 4;
-                    if (point.Kind == CapturePointKind.GoblinCamp)
-                    {
-                        // Enough to see off the next lot of goblins as well as these.
-                        int next = sim.Config.GoblinInitialCount + point.Wave * sim.Config.GoblinWaveStep;
-                        if (next > sim.Config.GoblinMaxAlive) next = sim.Config.GoblinMaxAlive;
-                        if (next * 5 / 4 > need) need = next * 5 / 4;
-                    }
-                }
-
-                int nearest = -1;
-                long nearestDistance = long.MaxValue;
+                // Check if available Free melee/rider regiments can meet the remaining need.
+                int remaining = need - coveredPower;
+                int canSpare = 0;
                 for (int r = 0; r < regiments.Length; r++)
                 {
                     if (role[r] != Free) continue;
-                    Regiment reg = regiments[r];
-                    if (reg.Count < need) continue;
-                    long d = Distance2(reg.CentroidX, reg.CentroidY, point.X, point.Y);
-                    if (d < nearestDistance) { nearestDistance = d; nearest = r; }
+                    if (IsRanged(sim, regiments[r].UnitType)) continue;
+                    if (regiments[r].Count < 10) continue;
+                    canSpare += RegimentPower(sim, regiments[r]);
                 }
-                if (nearest < 0) continue;
-                role[nearest] = OnMine;
-                sim.Enqueue(Command.Move(_tick, Team, _sequence++, nearest, Fix.FromRaw(point.X), Fix.FromRaw(point.Y), attack: true));
+                if (canSpare < remaining) continue;
+
+                // Assign nearest Free melee/rider regiments until combined power >= need.
+                while (coveredPower < need)
+                {
+                    int nearest = -1;
+                    long nearestDistance = long.MaxValue;
+                    for (int r = 0; r < regiments.Length; r++)
+                    {
+                        if (role[r] != Free) continue;
+                        Regiment reg = regiments[r];
+                        if (IsRanged(sim, reg.UnitType) || reg.Count < 10) continue;
+                        long d = Distance2(reg.CentroidX, reg.CentroidY, point.X, point.Y);
+                        // Slight preference for fast riders on neutral mines.
+                        if (point.Owner < 0 && IsRider(sim, reg.UnitType)) d /= 2;
+                        if (d < nearestDistance) { nearestDistance = d; nearest = r; }
+                    }
+                    if (nearest < 0) break;
+                    role[nearest] = OnMine;
+                    coveredPower += RegimentPower(sim, regiments[nearest]);
+                    sim.Enqueue(Command.Move(_tick, Team, _sequence++, nearest, Fix.FromRaw(point.X), Fix.FromRaw(point.Y), attack: true));
+                }
             }
+        }
+
+        /// <summary>Food-weighted strength needed to safely take or hold a mine or goblin camp.</summary>
+        private int MineNeed(Simulation sim, CapturePoint point, long guard2)
+        {
+            int need = MinPartySize;
+            if (!_p.ChecksMineGuards) return need;
+            var regiments = sim.Regiments;
+            int guard = 0;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                Regiment reg = regiments[r];
+                if (!reg.Alive || reg.Team == Team || reg.Count == 0) continue;
+                if (Distance2(reg.CentroidX, reg.CentroidY, point.X, point.Y) <= guard2) guard += RegimentPower(sim, reg);
+            }
+            if (guard * 5 / 4 > need) need = guard * 5 / 4;
+            if (point.Kind == CapturePointKind.GoblinCamp)
+            {
+                int next = sim.Config.GoblinInitialCount + point.Wave * sim.Config.GoblinWaveStep;
+                if (next > sim.Config.GoblinMaxAlive) next = sim.Config.GoblinMaxAlive;
+                if (next * 5 / 4 > need) need = next * 5 / 4;
+            }
+            return need;
         }
 
         /// <summary>Decides whether to attack, draws the army together, sends it, feeds it, and calls it off.</summary>
@@ -631,7 +819,7 @@ namespace Warhost.Sim
         {
             var regiments = sim.Regiments;
 
-            // Everyone not on other business, and where they are on the whole.
+            // Everyone not on other business, and where they are on the whole (food-weighted).
             int gathered = 0;
             long sumX = 0, sumY = 0;
             for (int r = 0; r < regiments.Length; r++)
@@ -639,24 +827,28 @@ namespace Warhost.Sim
                 if (role[r] != Free && role[r] != InWave) continue;
                 Regiment reg = regiments[r];
                 if (reg.Count < ArmyRegimentSize) continue;
-                gathered += reg.Count;
-                sumX += (long)reg.CentroidX * reg.Count;
-                sumY += (long)reg.CentroidY * reg.Count;
+                int p = RegimentPower(sim, reg);
+                gathered += p;
+                sumX += (long)reg.CentroidX * p;
+                sumY += (long)reg.CentroidY * p;
             }
 
             if (_phase == Phase.BuildUp)
             {
-                if (Threatened || gathered == 0 || _tick < _restUntil) return;
-                if (_tick < _p.MinesFirstUntil && MinesHeld(sim) < FairShareOfMines(sim)) return;
+                if (Threatened || gathered == 0) return;
                 int enemy = PickTarget(sim, me);
                 if (enemy < 0) return;
-                int theirs = sim.AliveCount(enemy);
+                int theirs = TeamPower(sim, enemy);
+                int hqPct = HqHealthPercent(sim, enemy);
+                bool woundedHq = hqPct < 60;
+                bool vulnerable = woundedHq || (long)theirs * 3 < gathered;
+                if (!vulnerable && _tick < _restUntil) return;
+                if (!woundedHq && _tick < _p.MinesFirstUntil && MinesHeld(sim) < FairShareOfMines(sim)) return;
+
                 bool ready = _tick >= _p.FirstAttackTick && gathered >= _p.AttackMin
                     && (long)gathered * 100 >= (long)theirs * _p.AttackRatio;
-                // With as big an army as it can ever feed (every plot built on) there is
-                // nothing to wait for: it will never have more, and two sides both full
-                // would sit and look at each other for ever.
-                bool anyway = gathered >= _p.AttackAnyway || (_full && gathered >= _p.AttackMin);
+                bool anyway = gathered >= _p.AttackAnyway || (_full && gathered >= _p.AttackMin / 2)
+                    || (vulnerable && gathered >= _p.AttackMin / 2);
                 if (!ready && !anyway) return;
                 if (_tick < _p.FirstAttackTick) return;
 
@@ -664,8 +856,19 @@ namespace Warhost.Sim
                 _launchStrength = gathered;
                 if (_p.Gathers)
                 {
-                    PickGatherPoint(sim, me, (int)(sumX / gathered), (int)(sumY / gathered));
+                    TeamState tgt = sim.TeamInfo(enemy);
+                    PickGatherPoint(sim, me, tgt, (int)(sumX / gathered), (int)(sumY / gathered));
                     SetPhase(Phase.Gather);
+                    // Enqueue Gather orders and return so March never reads stale GoalX/GoalY on the same tick.
+                    for (int r = 0; r < regiments.Length; r++)
+                    {
+                        if (role[r] != Free && role[r] != InWave) continue;
+                        Regiment reg = regiments[r];
+                        if (reg.Count < ArmyRegimentSize) continue;
+                        if (reg.GoalX == _gatherX && reg.GoalY == _gatherY) continue;
+                        sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(_gatherX), Fix.FromRaw(_gatherY), attack: true));
+                    }
+                    return;
                 }
                 else
                 {
@@ -677,7 +880,6 @@ namespace Warhost.Sim
 
             if (_phase == Phase.Gather)
             {
-                // Everyone to the gathering point, and count who has got there.
                 long there2 = Square(Metres(GatherRadius));
                 int there = 0;
                 for (int r = 0; r < regiments.Length; r++)
@@ -685,13 +887,12 @@ namespace Warhost.Sim
                     if (role[r] != Free && role[r] != InWave) continue;
                     Regiment reg = regiments[r];
                     if (reg.Count < ArmyRegimentSize) continue;
-                    if (Distance2(reg.CentroidX, reg.CentroidY, _gatherX, _gatherY) <= there2) there += reg.Count;
+                    if (Distance2(reg.CentroidX, reg.CentroidY, _gatherX, _gatherY) <= there2) there += RegimentPower(sim, reg);
                     if (reg.GoalX == _gatherX && reg.GoalY == _gatherY) continue;
                     sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(_gatherX), Fix.FromRaw(_gatherY), attack: true));
                 }
                 if (gathered * 2 < _p.AttackMin)
                 {
-                    // The army has melted away while it waited. Think again.
                     _target = -1;
                     SetPhase(Phase.BuildUp);
                     return;
@@ -701,50 +902,25 @@ namespace Warhost.Sim
                 SetPhase(Phase.March);
             }
 
-            // On the march. Send whoever was gathered, and anyone raised since who is big
-            // enough to be worth sending after them.
-            int wave = 0;
+            // Compute current wave strength BEFORE sending fresh reinforcements so a retreat
+            // cannot strand a newly-ordered reinforcement regiment marching solo.
+            int existingWave = 0;
             for (int r = 0; r < regiments.Length; r++)
             {
                 if (role[r] != Free && role[r] != InWave) continue;
                 Regiment reg = regiments[r];
-                if (!SentAgainst(reg, target))
-                {
-                    bool wasGathered = _p.Gathers && reg.GoalX == _gatherX && reg.GoalY == _gatherY && reg.Count >= ArmyRegimentSize;
-                    if (!wasGathered && reg.Count < _p.ReinforceSize) continue;
-                    sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(target.ApproachX), Fix.FromRaw(target.ApproachY), attack: true));
-                }
-                wave += reg.Count;
+                if (SentAgainst(reg, target)) existingWave += RegimentPower(sim, reg);
             }
 
-            // The siege. Once the defenders are broken, a regiment that has reached the
-            // front of the town is sent right up to the headquarters, so that it pulls
-            // the walls down and does not stand outside trading blows with every recruit
-            // who walks out of a barracks (measured: sieges dragged on for minutes).
-            if ((long)sim.AliveCount(_target) * 4 < wave)
-            {
-                long close2 = Square(Metres(45));
-                for (int r = 0; r < regiments.Length; r++)
-                {
-                    if (role[r] != InWave) continue;
-                    Regiment reg = regiments[r];
-                    if (reg.GoalX != target.ApproachX || reg.GoalY != target.ApproachY) continue;
-                    if (Distance2(reg.CentroidX, reg.CentroidY, target.ApproachX, target.ApproachY) > close2) continue;
-                    sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(target.TownX), Fix.FromRaw(target.TownY), attack: true));
-                }
-            }
+            // Local defenders near the enemy HQ (not global AliveCount across the whole map).
+            int localDefenders = LocalEnemyPower(sim, _target, target.TownX, target.TownY, 90);
+            int targetHqPct = HqHealthPercent(sim, _target);
 
-            if (wave == 0)
+            if (_p.RetreatPercent > 0 && existingWave > 0 && _tick - _phaseSince > 200
+                && targetHqPct > 25
+                && (long)existingWave * 100 < (long)_launchStrength * _p.RetreatPercent
+                && localDefenders > existingWave)
             {
-                // Nobody left out there.
-                _target = -1;
-                SetPhase(Phase.BuildUp);
-                return;
-            }
-            if (_p.RetreatPercent > 0 && _tick - _phaseSince > 200
-                && (long)wave * 100 < (long)_launchStrength * _p.RetreatPercent && sim.AliveCount(_target) > wave)
-            {
-                // Beaten. Home, without stopping to fight, and no more attacks for a while.
                 for (int r = 0; r < regiments.Length; r++)
                 {
                     if (role[r] != Free && role[r] != InWave) continue;
@@ -755,17 +931,123 @@ namespace Warhost.Sim
                 _target = -1;
                 _restUntil = _tick + RestAfterRetreat;
                 SetPhase(Phase.BuildUp);
+                return;
+            }
+
+            // On the march. Send whoever was gathered, and anyone raised since who is big enough.
+            // Screen archers slightly behind ApproachX/Y and put infantry/archers in Wide, riders in Wedge.
+            int archerAppX = target.ApproachX, archerAppY = target.ApproachY;
+            OffsetToward(ref archerAppX, ref archerAppY, me.TownX, me.TownY, 16);
+
+            int wave = 0;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                if (role[r] != Free && role[r] != InWave) continue;
+                Regiment reg = regiments[r];
+                int p = RegimentPower(sim, reg);
+                if (!SentAgainst(reg, target))
+                {
+                    bool wasGathered = _p.Gathers && reg.GoalX == _gatherX && reg.GoalY == _gatherY && reg.Count >= ArmyRegimentSize;
+                    if (!wasGathered && p < _p.ReinforceSize) continue;
+                    bool ranged = IsRanged(sim, reg.UnitType);
+                    Formation wantForm = IsRider(sim, reg.UnitType) ? Formation.Wedge : Formation.Wide;
+                    if (reg.Formation != wantForm)
+                        sim.Enqueue(Command.SetFormation(_tick, Team, _sequence++, r, wantForm));
+                    int gx = ranged ? archerAppX : target.ApproachX;
+                    int gy = ranged ? archerAppY : target.ApproachY;
+                    sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(gx), Fix.FromRaw(gy), attack: true));
+                }
+                wave += p;
+            }
+
+            // The siege. Push onto the HQ once local town defenders are broken (rather than
+            // waiting on global enemy AliveCount on distant mines/camps).
+            if ((long)localDefenders * 3 < wave)
+            {
+                long close2 = Square(Metres(55));
+                int archerSiegeX = target.TownX, archerSiegeY = target.TownY;
+                OffsetToward(ref archerSiegeX, ref archerSiegeY, target.ApproachX, target.ApproachY, 20);
+                for (int r = 0; r < regiments.Length; r++)
+                {
+                    if (role[r] != InWave) continue;
+                    Regiment reg = regiments[r];
+                    bool ranged = IsRanged(sim, reg.UnitType);
+                    int gx = ranged ? archerSiegeX : target.TownX;
+                    int gy = ranged ? archerSiegeY : target.TownY;
+                    if (reg.GoalX == gx && reg.GoalY == gy) continue;
+                    if (Distance2(reg.CentroidX, reg.CentroidY, target.ApproachX, target.ApproachY) > close2) continue;
+                    sim.Enqueue(Command.Move(_tick, Team, _sequence++, r, Fix.FromRaw(gx), Fix.FromRaw(gy), attack: true));
+                }
+            }
+
+            if (wave == 0)
+            {
+                _target = -1;
+                SetPhase(Phase.BuildUp);
             }
         }
 
         /// <summary>
-        /// True if a regiment's last order was to go to this enemy's town: to the front of
-        /// it, or (the siege) to the headquarters itself, which the sim turns into the
-        /// nearest open ground beside it.
+        /// True if a regiment's last order was to go to this enemy's town (approach, archer screen, or HQ).
         /// </summary>
         private static bool SentAgainst(Regiment reg, TeamState enemy)
         {
-            return Distance2(reg.GoalX, reg.GoalY, enemy.TownX, enemy.TownY) <= Square(Metres(SiegeRadius));
+            if (reg.GoalX == enemy.ApproachX && reg.GoalY == enemy.ApproachY) return true;
+            if (Distance2(reg.GoalX, reg.GoalY, enemy.TownX, enemy.TownY) <= Square(Metres(35))) return true;
+            return Distance2(reg.GoalX, reg.GoalY, enemy.ApproachX, enemy.ApproachY) <= Square(Metres(22));
+        }
+
+        private static bool IsRanged(Simulation sim, byte unitType)
+        {
+            return unitType < sim.Config.Units.Length && sim.Config.Units[unitType].Range > 0;
+        }
+
+        private static bool IsRider(Simulation sim, byte unitType)
+        {
+            return unitType < sim.Config.Units.Length
+                && sim.Config.Units[unitType].Range == 0
+                && sim.Config.Units[unitType].Name.EndsWith("_rider", StringComparison.Ordinal);
+        }
+
+        /// <summary>Shifts (gx, gy) by <paramref name="metres"/> toward (fromX, fromY) in pure integer fixed-point math.</summary>
+        private static void OffsetToward(ref int gx, ref int gy, int fromX, int fromY, int metres)
+        {
+            long dx = (long)fromX - gx, dy = (long)fromY - gy;
+            long d2 = dx * dx + dy * dy;
+            if (d2 <= 0) return;
+            long dist = (long)Fix.SqrtFloor((ulong)d2);
+            if (dist <= 0) return;
+            long step = Metres(metres);
+            gx += (int)(dx * step / dist);
+            gy += (int)(dy * step / dist);
+        }
+
+        /// <summary>Food-weighted enemy strength within <paramref name="radiusMetres"/> of (cx, cy).</summary>
+        private static int LocalEnemyPower(Simulation sim, int enemyTeam, int cx, int cy, int radiusMetres)
+        {
+            long r2 = Square(Metres(radiusMetres));
+            int power = 0;
+            var regiments = sim.Regiments;
+            for (int r = 0; r < regiments.Length; r++)
+            {
+                Regiment reg = regiments[r];
+                if (!reg.Alive || reg.Team != enemyTeam || reg.Count == 0) continue;
+                if (Distance2(reg.CentroidX, reg.CentroidY, cx, cy) <= r2) power += RegimentPower(sim, reg);
+            }
+            return power;
+        }
+
+        /// <summary>Remaining HQ health as a percentage (0..100).</summary>
+        private static int HqHealthPercent(Simulation sim, int team)
+        {
+            var buildings = sim.Buildings;
+            for (int id = 0; id < buildings.Length; id++)
+            {
+                Building b = buildings[id];
+                if (b.Alive && b.Team == team && b.Kind == BuildingKind.Headquarters && b.MaxHp > 0)
+                    return (int)((long)b.Hp * 100 / b.MaxHp);
+            }
+            return 0;
         }
 
         /// <summary>Mines and camps it holds.</summary>
@@ -792,15 +1074,7 @@ namespace Warhost.Sim
 
         /// <summary>
         /// The enemy to march on: the nearest still standing, or for a canny player the
-        /// weakest within reach.
-        ///
-        /// Enemies who score within <see cref="TargetTie"/> of the best are as good as each
-        /// other, and of those it takes the first counting up from its own side number
-        /// (side 1 looks at 2, then 3, and the last side looks at 0). On a generated map
-        /// every neighbour is the same distance away to within a metre or two; when that
-        /// metre was allowed to decide, both neighbours of side 0 marched on side 0 on every
-        /// open map tried. Sides are numbered round the ring, so counting up shares level
-        /// neighbours out, one attacker each, and it needs no chance and no memory.
+        /// weakest / most wounded within reach.
         /// </summary>
         private int PickTarget(Simulation sim, TeamState me)
         {
@@ -815,8 +1089,13 @@ namespace Warhost.Sim
                 if (!other.HasTown || other.Defeated) continue;
                 long d2 = Distance2(other.TownX, other.TownY, me.TownX, me.TownY);
                 long score = (long)(Fix.SqrtFloor((ulong)d2) >> Fix.FractionalBits);      // metres
-                // A soldier of theirs counts the same as two metres of road.
-                if (_p.PicksWeakest) score += sim.AliveCount(t) * 2L;
+                if (_p.PicksWeakest)
+                {
+                    score += TeamPower(sim, t) * 2L;
+                    // Strong incentive to finish off an already-damaged HQ.
+                    int missingPct = 100 - HqHealthPercent(sim, t);
+                    score -= missingPct * 2L;
+                }
                 scores[t] = score;
                 if (score < bestScore) bestScore = score;
             }
@@ -830,30 +1109,36 @@ namespace Warhost.Sim
         }
 
         /// <summary>
-        /// Where to draw the army together: of the places it knows can be reached (the
-        /// front of its own town, a mine it holds, the front of a town that has fallen),
-        /// the one nearest to where the army already is.
+        /// Where to draw the army together: of reachable points (own town, held mines,
+        /// fallen towns), the one best balancing closeness to the army and forward progress toward the target.
         /// </summary>
-        private void PickGatherPoint(Simulation sim, TeamState me, int armyX, int armyY)
+        private void PickGatherPoint(Simulation sim, TeamState me, TeamState target, int armyX, int armyY)
         {
             _gatherX = me.ApproachX;
             _gatherY = me.ApproachY;
-            long best = Distance2(_gatherX, _gatherY, armyX, armyY);
+            long best = GatherScore(_gatherX, _gatherY, armyX, armyY, target.TownX, target.TownY);
 
             var points = sim.CapturePoints;
             for (int p = 0; p < points.Length; p++)
             {
                 if (points[p].Owner != Team) continue;
-                long d = Distance2(points[p].X, points[p].Y, armyX, armyY);
-                if (d < best) { best = d; _gatherX = points[p].X; _gatherY = points[p].Y; }
+                long s = GatherScore(points[p].X, points[p].Y, armyX, armyY, target.TownX, target.TownY);
+                if (s < best) { best = s; _gatherX = points[p].X; _gatherY = points[p].Y; }
             }
             for (int t = 0; t < sim.TeamCount; t++)
             {
                 TeamState other = sim.TeamInfo(t);
                 if (t == Team || !other.HasTown || !other.Defeated) continue;
-                long d = Distance2(other.ApproachX, other.ApproachY, armyX, armyY);
-                if (d < best) { best = d; _gatherX = other.ApproachX; _gatherY = other.ApproachY; }
+                long s = GatherScore(other.ApproachX, other.ApproachY, armyX, armyY, target.TownX, target.TownY);
+                if (s < best) { best = s; _gatherX = other.ApproachX; _gatherY = other.ApproachY; }
             }
+        }
+
+        private static long GatherScore(int px, int py, int armyX, int armyY, int targetX, int targetY)
+        {
+            long dArmy = (long)(Fix.SqrtFloor((ulong)Distance2(px, py, armyX, armyY)) >> Fix.FractionalBits);
+            long dTarget = (long)(Fix.SqrtFloor((ulong)Distance2(px, py, targetX, targetY)) >> Fix.FractionalBits);
+            return dArmy + dTarget / 2;
         }
 
         // ---- sums ---------------------------------------------------------------------------------

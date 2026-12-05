@@ -33,10 +33,16 @@ namespace Warhost.Sim
         public int Hp, MaxHp;
         /// <summary>Ticks of construction still to go. The building does nothing until this is 0.</summary>
         public int BuildTicksLeft;
+        /// <summary>Building tier (1 at construction, 2 once upgraded).</summary>
+        public byte Tier;
+        /// <summary>Ticks left to finish upgrading to Tier 2 (0 when not upgrading).</summary>
+        public int UpgradeTicksLeft;
 
         // Barracks and archery ranges only.
         /// <summary>Soldiers paid for and waiting to be trained. A barracks's queue.</summary>
         public int Queued;
+        /// <summary>Tier 2 heavy footsoldiers paid for and waiting to be trained at a T2 barracks.</summary>
+        public int QueuedGuards;
         /// <summary>Ranged archers paid for and waiting to be trained. An archery range's queue.</summary>
         public int QueuedArchers;
         /// <summary>Mounted riders paid for and waiting to be trained. A stables' queue.</summary>
@@ -61,6 +67,9 @@ namespace Warhost.Sim
         /// <summary>The cavalry regiment this stables is currently mustering at home, or -1.</summary>
         public int MusterRiderRegiment;
         public int MusterRiderAnchorX, MusterRiderAnchorY;
+        /// <summary>The Tier 2 guard regiment this barracks is currently mustering at home, or -1.</summary>
+        public int MusterGuardRegiment;
+        public int MusterGuardAnchorX, MusterGuardAnchorY;
         public int MusterSerial;
 
         // ---- fixed at construction (not hashed) --------------------------------------------
@@ -76,7 +85,7 @@ namespace Warhost.Sim
         public bool Trains { get { return Kind == BuildingKind.Barracks || Kind == BuildingKind.ArcheryRange || Kind == BuildingKind.Stables; } }
 
         /// <summary>What it has been paid for and not yet trained.</summary>
-        public int Waiting { get { return Kind == BuildingKind.ArcheryRange ? QueuedArchers : Kind == BuildingKind.Stables ? QueuedRiders : Queued; } }
+        public int Waiting { get { return Kind == BuildingKind.ArcheryRange ? QueuedArchers : Kind == BuildingKind.Stables ? QueuedRiders : Queued + QueuedGuards; } }
     }
 
     /// <summary>A place in a town where a building can stand.</summary>

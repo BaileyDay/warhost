@@ -214,7 +214,7 @@ godot --path . -- --world=generated:3:5 --look=golden                 # wearing 
 godot --path . -- --no-splash --look-shots=/tmp/looks --scenario=archers_demo   # the same paused fight under every look: single pictures, a sheet of all of them per view, and the graphics card's time for each (--looks=summer,golden for some only; --shot-size=1280x720, or --shot-size=full to fill the screen; the default is a 1920x1080 window; --drift=10 takes the middle view again ten seconds later, to see how far the cloud shadows and the wind on the grass went)
 godot --path . -- --world=generated:3:5:forest --look-shots=/tmp/looks          # the same for a town and the country round it
 godot --path . --fixed-fps 60 --disable-vsync -s tools/anim_review/anim_review.gd -- --out=/tmp/anim --units=orc --states=atk1   # contact sheets of any unit in any animation state: see tools/anim_review/README.md
-tools/unit_convert/build.sh                  # rebuild the human farmer's and archer's models and pictures from the Meshy downloads (needs Blender; `build.sh archer` for one)
+tools/unit_convert/build.sh                  # rebuild the human farmer's, the human archer's and the orc brute's models and pictures from the downloads and their animation (needs Blender; `build.sh archer` for one, or `farmer`, `brute`, `elf`, `elf_archer`, `thrower`)
 godot --path . --editor                      # open the editor
 godot --headless --path . --export-release "Windows Desktop" build/windows/Warhost.exe   # Windows build (preset in export_presets.cfg; build/ is ignored by git)
 godot --headless --path . --quit-after 30    # smoke-run the main scene without a window
@@ -666,6 +666,45 @@ where the scanner cannot see.
   game a little differently. `tools/unit_convert` (README inside) makes them from the
   downloads with Blender and no handwork: do not edit the `.glb` or the `.png` files by
   hand, change the script and run `build.sh`.
+  - **The orc foot soldier is a painted model too** (`orc_brute`, from a rigged orc the
+    owner downloaded on 4 December 2026; `orc.gltf` is the old block orc, no longer
+    loaded). He came in a T with empty hands, so **the script makes his two-handed axe**
+    and closes his fists round it (`AXE_*` at the top of the script). His skeleton is not
+    Mixamo's: the script's `RIG` table maps the names. What takes the side's colour is
+    what he was painted red: shoulder plate, headband and loincloth. That is much less
+    of him than a farmer's tunic, so at a distance he reads as green more than as his
+    side: if that matters, the fix is more red in the source model, not the shader.
+    The download was painted dark and dull and the owner asked for it not to be, so the
+    script brightens and saturates his picture (`GRADE`): change the numbers there, not
+    the `.png`.
+    The shader's orc idle tells his head by piece (as the farmer's). His gibs are still
+    the block orc's.
+  - **So is the elf foot soldier** (`elf_dancer`, from a rigged elf downloaded the same
+    day; `elf.gltf` is the old block elf, no longer loaded). Same skeleton as the orc's.
+    He came with his arms hanging and empty hands, so **the script makes his two curved
+    swords** (the right is piece 7, the left piece 8; `E_*` at the top of the script).
+    His green tunic and leaf cape take the side's colour. His sleeves and hose came a
+    plain mid grey, which the looks would make shine as iron, so the script warms plain
+    greys to grey-brown (`GRADE`'s `ungrey`). In the shader the painted elf turns above
+    his belt (0.74 to 0.90) in his attacks and idle, not through the thighs, and his
+    head is told by piece. His gibs are still the block elf's.
+  - **And the elf archer** (`elf_bowman`, downloaded the same day; `elf_archer.glb` is
+    the old block one, no longer loaded). He is the human archer over again on the elf's
+    skeleton and in the elf's colours: the script's `BOWMAN` covers both, and the
+    shader's painted archer attack serves both (`idle_style == 4`, or 6 when painted).
+    He is the blade-dancer's build, a little taller than the human, so his draw is the
+    human's raised by 0.045: `ELF_ARCHER_LIFT` in the script, `lift` in the shader,
+    and the `elf_archer` line of `ArrowLayer.LaunchPoint`. Change them together.
+  - **And the orc spear-thrower** (`orc_thrower`, downloaded the same day; `orc_archer.glb`
+    is the old block one, no longer loaded). He came with an empty quiver and empty
+    hands: **the script makes the javelin cocked over his shoulder** (piece 8) **and the
+    three in his quiver**, which it finds on him by its leather and which are part of his
+    back. His throw is still the shader's (`idle_style == 5`, with a painted branch that
+    takes the javelin and the throwing arm by piece), and it knows the script's `T_GRIP`
+    and his throwing shoulder; `ArrowLayer.LaunchPoint` is the middle of the held
+    javelin. Change them together. He was downloaded a pale lime green and the brute a
+    deeper emerald, so the script moves his green to the brute's (`SKIN_LIKE`: the
+    brute's skin as built; measure it again if the brute's `GRADE` changes).
   - **The archer's bow, string and arrow are made by the script**: the download had
     empty hands. His draw is in three places that must agree: the script (`NOCK` and the
     numbers beside it), the shader's human archer attack (under `piece >= 0`), and
@@ -693,7 +732,44 @@ where the scanner cannot see.
     other model this heavy needs a light copy too.
   - The heads and weapons the gore throws (`assets/units/gibs`) are still the block
     peasant's, for both.
-- **Soldier animation is all in `view/shaders/soldier.gdshader`** (no skeletons, no clips):
+- **The four painted soldiers have real animation** (4 December 2026; the owner asked for
+  it and downloaded Quaternius's Universal Animation Library, CC0, kept as
+  `tools/unit_convert/source/UAL1.glb`). Still no skeleton and no node per soldier:
+  - `tools/unit_convert` keeps each corner's bones on the model (the glTF skin; the game
+    reads `BONE_INDICES` and `BONE_WEIGHTS` and never uses the skeleton), fits the
+    library's clips to the unit's own skeleton, and bakes what every bone does in every
+    frame into a small picture, `NAME_anim.exr` (about 120 by 49 dots; the layout is at
+    `bone_map` in the shader). Which clips, and how they are put together, is `ANIMS` at
+    the top of the script: change it there and run `build.sh`.
+  - `SoldierLayer.UnitAnimPaths` and `Animate` give the picture to the living's
+    materials only. The fallen, the falling and the ragdolls stay as the model stands.
+  - The shader's "REAL ANIMATION" branch plays clip 0 (idle), 1 (run), 2 and 3 (the
+    attacks) and replaces the bands for a state the model has a clip for. **A model with
+    no clip for a state keeps the bands** (the archer has none for his attack: his draw,
+    loose and reload are still the shader's). The hit recoil is still the shader's.
+  - **The clips are blended** (asked for by the owner the same day). Under everything a
+    soldier stands or runs, and goes from one to the other over a fifth of a second:
+    `SoldierLayer._runBlend` follows `_running` and is packed as three bits of the
+    instance's fourth number (`PackCustomA`'s `runBlend`). An attack plays on top,
+    coming in over its first tenth and going out over its last, so at progress 0 (where
+    `HoldTicks` holds a fighter between blows) he is simply standing, still breathing.
+    A bone is looked up in two clips only during a change. The review tool's `start`
+    and `runatk` states show the changes.
+  - **That packed number must stay under 2^23** and `v_custom` must stay `flat`. The
+    shader reads it with `floor(x + 0.5)`, and above 2^23 a float has no halves: with a
+    fourth bit for the blend every running soldier was drawn black. Interpolated across
+    a triangle it also comes out a little off, which speckled the shade. There is no
+    room left in it: a new per-soldier value needs somewhere else to live.
+  - The `.exr.import` must have `detect_3d/compress_to=0` and
+    `process/fix_alpha_border=false` (a new one is imported with neither).
+  - Cost, measured on `benchmark_10k` with `--look-shots` (summer, close view, 7,800
+    soldiers, a 1152 by 648 window): 7.17 ms of graphics card time a frame with no clips,
+    7.84 ms with the orcs', 8.93 ms with the orcs' and the farmers', 9.64 ms with those
+    blended (most of that fight is mid-blow).
+  - Not done: matching the run's pace to each unit's speed over the ground; clips for the block
+    units (they have no bones).
+- **The rest of soldier animation is in `view/shaders/soldier.gdshader`** (no clips): for
+  every other unit, and for the states above that have no clip,
   it bends bands of each model according to the state `SoldierLayer.Render` packs into the
   instance data. Reviewed and reworked unit by unit on 2026-12-03. Rules that keep it right:
   - **Look before and after.** `tools/anim_review` draws any unit in any state with any copy

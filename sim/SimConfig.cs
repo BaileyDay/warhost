@@ -132,6 +132,10 @@ namespace Warhost.Sim
         public int BarracksCost;
         public int BarracksBuildTicks;
         public int BarracksSpawnTicks;
+        public int BarracksTier2Cost;
+        public int BarracksTier2BuildTicks;
+        public int GuardCost;
+        public int GuardSpawnTicks;
         public int ArcheryRangeHealth;
         public int ArcheryRangeCost;
         public int ArcheryRangeBuildTicks;
@@ -152,6 +156,11 @@ namespace Warhost.Sim
         public int FarmCost;
         public int FarmBuildTicks;
         public int FarmHealth;
+        /// <summary>How many extra-field upgrades a single farm can stack (each adds FarmUpgradeFood).</summary>
+        public int FarmMaxUpgrades;
+        public int FarmUpgradeCost;
+        public int FarmUpgradeBuildTicks;
+        public int FarmUpgradeFood;
 
         // Center jungle creep goblin encampment
         public int GoblinCampIncome;
@@ -187,6 +196,13 @@ namespace Warhost.Sim
             if (baseUnitType < 0 || baseUnitType >= Units.Length) return baseUnitType;
             int idx = FindUnit(Units[baseUnitType].Name + "_rider");
             return idx >= 0 ? idx : baseUnitType;
+        }
+
+        /// <summary>Returns the Tier 2 barracks guard unit index (e.g. human_guard) for a faction's base unit type, or -1 if none exists.</summary>
+        public int FindGuardFor(int baseUnitType)
+        {
+            if (baseUnitType < 0 || baseUnitType >= Units.Length) return -1;
+            return FindUnit(Units[baseUnitType].Name + "_guard");
         }
     }
 }

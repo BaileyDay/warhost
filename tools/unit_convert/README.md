@@ -16,6 +16,76 @@ still models bent by `view/shaders/soldier.gdshader`, with no skeletons, so
 | `..._far.glb` | the light copy for soldiers beyond `SoldierLayer.FarFrom` and for the fallen: 650 triangles, 800 to 900 stored corners |
 | `..._far.png` | the light copy's own paint, 512 square, in about twenty pieces |
 
+The orc foot soldier (`orc_brute`, 4 December 2026) goes through the same script as
+`--unit=brute`, from `source/orc_meshy.glb`: a rigged orc in a T with empty hands, on a
+skeleton with its own bone names (the `RIG` table at the top of the script maps them to
+Mixamo's). What is his own: he is 1.6 m to the tips of his horns; red, not blue, is what
+takes the side's colour (shoulder plate, headband, loincloth); his fists are closed the
+way the archer's are and he is stood holding a two-handed axe across his body, stooped
+a little with his left shoulder forward; and the axe is made by the script, as the
+archer's bow is (piece 7, coloured from four small squares put in gaps of the picture).
+His paint came dark and dull, so the script grades it (`GRADE`: lift, saturation, and
+the brightness of the side's cloth; the humans have none and are as painted).
+The numbers are `AXE_*` and `B_*` at the top. Nothing else in the game knows them: the
+orc's attacks turn his whole upper body, axe and all.
+
+The elf foot soldier (`elf_dancer`, the same day) is `--unit=elf`, from
+`source/elf_meshy.glb`: the orc's skeleton, arms hanging out from his sides (an A, so
+the palms are told from the backs of the hands by which side faces the body), empty
+hands. He is 1.5 m to the top of his hair. Green is what takes the side's colour (tunic
+and leaf cape). He stands on guard with a curved sword in each fist, made by the script:
+the right is piece 7, the left piece 8, a hilt leaning forward out of the fist
+(`E_TILT`), and the numbers are `E_*` at the top. `GRADE` brightens his cloth and warms
+his plain grey sleeves and hose, which the game's looks would otherwise take for iron.
+
+The elf archer (`elf_bowman`, the same day) is `--unit=elf_archer`, from
+`source/elf_archer_meshy.glb`. He is the human archer's stance, bow and numbers on the
+elf's skeleton and in the elf's colours (`BOWMAN` in the script is true for both), made
+the blade-dancer's build. That is a little taller than the human archer, so everything
+of his draw is higher by `ELF_ARCHER_LIFT` (0.045): the shader's painted archer attack
+(`lift`) and `ArrowLayer.LaunchPoint` have the same number.
+
+The orc spear-thrower (`orc_thrower`, the same day) is `--unit=thrower`, from
+`source/orc_thrower_meshy.glb`: the orc's skeleton, arms hanging, empty hands, a long
+empty quiver across his back. He stands side-on with a javelin cocked over his right
+shoulder and his left fist toward the enemy (`T_*` at the top). The script makes the
+javelin in his fist (piece 8, the length of the one the game throws) and three more
+standing out of the quiver, which it finds on him (the red-brown leather behind his
+back: its long way is its axis, its upper end its mouth) and which go with his back.
+His red is told from that leather by a stricter test than the brute's (`is_scarlet`).
+He came a pale lime green, so his green is moved to the brute's (`SKIN_LIKE`: the hue,
+saturation and brightness of the brute's skin as built, measured from `orc_brute.png`;
+the build prints what it moved from).
+The shader's spear-thrower attack has a painted branch with `T_GRIP` and his throwing
+shoulder in it, and `ArrowLayer.LaunchPoint` is the middle of the held javelin (the
+`.json` has it as `launch_point`).
+
+## Real animation
+
+All four units are built with `--anim=source/UAL1.glb` (`build.sh` passes it): Quaternius's
+Universal Animation Library, 120 clips on one skeleton, CC0 (`source/UAL1_License.txt`;
+the file without root motion). With it the script also
+
+- leaves out the lean of the legs (step 5): his bones move his legs now;
+- writes each corner's bones into the model (four at most, as the skin had them; a made
+  weapon goes wholly with the hand that holds it), as a glTF skin;
+- and, from the full model's run, bakes the unit's clips into `NAME_anim.exr`: for every
+  frame, every bone's turn and how far its joint has moved from where it is as he
+  stands. The layout is described at `bone_map` in `view/shaders/soldier.gdshader`.
+
+`ANIMS` at the top of the script says what each unit plays in each slot (idle, run, two
+attacks) and how: a slot takes either the whole body from a library clip, or only the
+legs and hips with the rest as he stands (so two hands stay on a fork or a drawn bow)
+plus the clip's movement of the back and head. A clip is fitted to a unit's skeleton by
+giving each bone the turn the library's bone has made from its own rest pose; arms and
+legs are first lined up with the library's, because the units are not all rigged in the
+same pose. Look at a change in the review tool (`--units=orc --states=idle,run,atk1,atk2`,
+and `--dummy=0.9` to see whether a blow reaches).
+
+Things found on the way: the library's sword cuts turn the body half round, which is
+right for a weapon in one hand (the orc, the elf) and points a fork held in both hands
+behind the farmer, so his attacks are its push and its punch; it has nothing for a bow.
+
 ## What the script does, in order
 
 1. **Joins the skin.** The file stores a corner once per texture seam and hard edge; left
@@ -64,12 +134,14 @@ still models bent by `view/shaders/soldier.gdshader`, with no skeletons, so
 ## After a rebuild
 
     godot --headless --path . --import
-    godot --path . --fixed-fps 60 --disable-vsync -s tools/anim_review/anim_review.gd -- --out=/tmp/anim --units=human,human_far,human_archer,human_archer_far
+    godot --path . --fixed-fps 60 --disable-vsync -s tools/anim_review/anim_review.gd -- --out=/tmp/anim --units=human,human_far,human_archer,human_archer_far,orc,orc_far,elf,elf_far,elf_archer,elf_archer_far,orc_archer,orc_archer_far
     godot --path . -- --world=generated:3:5 --ragdoll-shots=/tmp/dolls
     godot --path . -- --no-splash --battle-shots=/tmp/b --scenario=archers_demo
 
-The `.png.import` files must keep `mipmaps/generate=true` and
-`process/fix_alpha_border=false`: the second would repaint every cloth dot, because
+The `_anim.exr.import` files must have `detect_3d/compress_to=0` and
+`process/fix_alpha_border=false`. The `.png.import` files must keep `mipmaps/generate=true` and
+`process/fix_alpha_border=false` (a new picture is imported with neither: set both in
+its `.import` file and import again): the second would repaint every cloth dot, because
 cloth is where alpha is 0.
 
 ## Another model of this kind

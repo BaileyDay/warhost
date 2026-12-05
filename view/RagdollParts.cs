@@ -23,7 +23,7 @@ namespace Warhost.View
                 3, 77, 27, 4,   10, 74, 20, 4,   0, 59, 0, 0,   0, 47, 0, 0,   4, 28, -10, 5,   -5, 28, 10, 6,
                 9, 6, -11, 5,   -7, 6, 11, 6,
             },
-            new short[]    // orc.gltf
+            new short[]    // orc.gltf, the block orc the brute replaced. Not read: orc_brute.glb is painted and names its own pieces.
             {
                 15, 149, 0, 2,   24, 137, 0, 2,   34, 133, 0, 2,   20, 130, -20, 2,   20, 130, 20, 2,   25, 128, 0, 2,
                 7, 128, -43, 1,   40, 127, -6, 2,   40, 127, 6, 2,   17, 122, -42, 1,   74, 122, 0, 7,   33, 120, 0, 2,
@@ -32,7 +32,7 @@ namespace Warhost.View
                 22, 79, 25, 4,   1, 63, 0, 0,   21, 63, 0, 0,   -6, 60, 34, 0,   -1, 50, 0, 0,   -5, 31, 15, 6,
                 4, 31, -15, 5,   11, 7, -17, 5,   -9, 7, 17, 6,
             },
-            new short[]    // elf.gltf
+            new short[]    // elf.gltf, the block elf the dancer replaced. Not read: elf_dancer.glb is painted and names its own pieces.
             {
                 3, 148, 0, 2,   5, 141, 0, 2,   -1, 136, -15, 2,   -1, 136, 15, 2,   -14, 136, 0, 2,   5, 133, 0, 2,
                 3, 119, 0, 2,   -32, 116, 0, 2,   2, 111, 0, 1,   66, 112, 9, 7,   3, 102, -28, 3,   7, 102, 27, 4,
@@ -50,7 +50,7 @@ namespace Warhost.View
                 45, 66, -2, 7,   24, 66, -2, 7,   0, 58, 0, 0,   37, 47, -2, 7,   0, 39, -12, 5,   0, 39, 12, 6,
                 2, 13, -12, 5,   2, 13, 12, 6,
             },
-            new short[]    // orc_archer.glb
+            new short[]    // orc_archer.glb, the block spear-thrower the painted one replaced. Not read: orc_thrower.glb is painted and names its own pieces.
             {
                 -47, 166, 37, 1,   -47, 166, 42, 1,   -47, 166, 32, 1,   8, 129, 0, 2,   95, 120, 34, 7,   122, 120, 34, 7,
                 30, 120, 34, 7,   2, 119, -33, 1,   7, 118, 0, 2,   20, 115, -8, 2,   20, 115, 8, 2,   18, 108, 28, 4,
@@ -58,7 +58,7 @@ namespace Warhost.View
                 39, 90, -45, 3,   -28, 86, 9, 1,   3, 82, 0, 1,   2, 80, 0, 1,   2, 58, 0, 0,   0, 52, 0, 0,
                 0, 39, -15, 5,   0, 39, 15, 6,   2, 14, -15, 5,   2, 14, 15, 6,
             },
-            new short[]    // elf_archer.glb
+            new short[]    // elf_archer.glb, the block archer the elf bowman replaced. Not read: elf_bowman.glb is painted and names its own pieces.
             {
                 34, 153, -2, 7,   -2, 135, 0, 2,   3, 134, 0, 2,   20, 131, -2, 7,   44, 131, -2, 7,   0, 128, -15, 2,
                 0, 128, 15, 2,   2, 128, 0, 2,   -11, 122, 0, 2,   -29, 120, 7, 1,   -29, 120, 10, 1,   -29, 120, 13, 1,
@@ -74,11 +74,19 @@ namespace Warhost.View
         public static readonly float[][] Joints =
         {
             new[] { 0.01f, 0.88f, 0.00f,   0.04f, 1.13f, 0.01f,   0.12f, 1.10f, -0.19f,   -0.12f, 1.10f, 0.14f,   0.00f, 0.71f, -0.10f,   0.00f, 0.71f, 0.10f },    // human_farmer.glb (from its skeleton: tools/unit_convert prints them)
-            new[] { 0.02f, 0.67f, 0.00f,   0.20f, 1.16f, 0.00f,   0.12f, 1.07f, -0.30f,   0.06f, 1.07f, 0.31f,   0.04f, 0.47f, -0.15f,   -0.05f, 0.47f, 0.15f },    // orc.gltf
-            new[] { 0.01f, 0.69f, 0.00f,   0.04f, 1.17f, 0.00f,   0.03f, 1.08f, -0.22f,   0.07f, 1.09f, 0.22f,   0.06f, 0.48f, -0.09f,   -0.06f, 0.48f, 0.09f },    // elf.gltf
+            new[] { 0.00f, 0.90f, 0.00f,   0.03f, 1.16f, 0.01f,   0.19f, 1.17f, -0.20f,   -0.08f, 1.20f, 0.24f,   0.00f, 0.73f, -0.11f,   0.00f, 0.73f, 0.10f },    // orc_brute.glb (from its skeleton: tools/unit_convert prints them)
+            new[] { 0.01f, 0.91f, 0.00f,   0.03f, 1.18f, 0.00f,   0.04f, 1.14f, -0.15f,   -0.01f, 1.14f, 0.16f,   0.00f, 0.74f, -0.07f,   0.00f, 0.74f, 0.07f },    // elf_dancer.glb (from its skeleton: tools/unit_convert prints them)
             new[] { 0.01f, 0.86f, 0.00f,   0.02f, 1.13f, 0.00f,   0.19f, 1.09f, -0.08f,   -0.13f, 1.10f, 0.12f,   0.00f, 0.69f, -0.09f,   0.00f, 0.69f, 0.08f },    // human_bowman.glb (from its skeleton: tools/unit_convert prints them)
-            new[] { 0.02f, 0.63f, 0.00f,   0.05f, 1.05f, 0.00f,   0.05f, 0.92f, -0.24f,   0.00f, 0.98f, 0.26f,   0.00f, 0.49f, -0.15f,   0.00f, 0.49f, 0.15f },    // orc_archer.glb
-            new[] { 0.00f, 0.61f, 0.00f,   0.00f, 1.16f, 0.00f,   0.04f, 0.98f, -0.15f,   0.00f, 0.96f, 0.15f,   0.00f, 0.55f, -0.10f,   0.00f, 0.55f, 0.10f },    // elf_archer.glb
+            new[] { 0.01f, 0.87f, 0.00f,   0.03f, 1.13f, 0.00f,   0.10f, 1.08f, -0.18f,   -0.09f, 1.08f, 0.15f,   0.00f, 0.70f, -0.09f,   0.00f, 0.70f, 0.09f },    // orc_thrower.glb (from its skeleton: tools/unit_convert prints them)
+            new[] { 0.01f, 0.88f, 0.00f,   0.02f, 1.15f, 0.01f,   0.15f, 1.12f, -0.06f,   -0.11f, 1.10f, 0.09f,   0.00f, 0.70f, -0.07f,   0.00f, 0.70f, 0.07f },    // elf_bowman.glb (from its skeleton: tools/unit_convert prints them)
+            new[] { 0.01f, 0.88f, 0.00f,   0.04f, 1.13f, 0.01f,   0.12f, 1.10f, -0.19f,   -0.12f, 1.10f, 0.14f,   0.00f, 0.71f, -0.10f,   0.00f, 0.71f, 0.10f },    // human_rider (fallback)
+            new[] { 0.01f, 0.88f, 0.00f,   0.04f, 1.13f, 0.01f,   0.12f, 1.10f, -0.19f,   -0.12f, 1.10f, 0.14f,   0.00f, 0.71f, -0.10f,   0.00f, 0.71f, 0.10f },    // orc_rider (fallback)
+            new[] { 0.01f, 0.88f, 0.00f,   0.04f, 1.13f, 0.01f,   0.12f, 1.10f, -0.19f,   -0.12f, 1.10f, 0.14f,   0.00f, 0.71f, -0.10f,   0.00f, 0.71f, 0.10f },    // elf_rider (fallback)
+            new[] { 0.01f, 0.88f, 0.00f,   0.04f, 1.13f, 0.01f,   0.12f, 1.10f, -0.19f,   -0.12f, 1.10f, 0.14f,   0.00f, 0.71f, -0.10f,   0.00f, 0.71f, 0.10f },    // goblin (fallback)
+            new[] { 0.01f, 0.88f, 0.00f,   0.04f, 1.13f, 0.01f,   0.12f, 1.10f, -0.19f,   -0.12f, 1.10f, 0.14f,   0.00f, 0.71f, -0.10f,   0.00f, 0.71f, 0.10f },    // goblin_shaman (fallback)
+            new[] { 0.01f, 0.91f, 0.00f,   0.02f, 1.20f, 0.00f,   0.04f, 1.15f, -0.20f,   -0.03f, 1.14f, 0.20f,   0.00f, 0.73f, -0.10f,   0.00f, 0.73f, 0.09f },    // human_guard.glb (from its skeleton: tools/unit_convert prints them)
+            new[] { -0.01f, 1.12f, 0.00f,  0.03f, 1.63f, 0.00f,   0.31f, 1.55f, -0.34f,   -0.13f, 1.65f, 0.38f,   0.00f, 0.84f, -0.18f,   0.00f, 0.84f, 0.18f },    // orc_ogre.glb (from its skeleton: tools/unit_convert prints them)
+            new[] { 0.01f, 0.96f, 0.00f,   0.05f, 1.22f, 0.00f,   0.14f, 1.18f, -0.14f,   -0.04f, 1.21f, 0.15f,   0.00f, 0.78f, -0.08f,   0.00f, 0.78f, 0.08f },    // elf_warden.glb (from its skeleton: tools/unit_convert prints them)
         };
     }
 }

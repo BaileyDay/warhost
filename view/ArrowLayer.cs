@@ -595,8 +595,8 @@ namespace Warhost.View
             switch (shooter)
             {
                 case "human_archer": return new Vector3(0.58f, 1.14f, 0.06f);    // the nocked arrow's middle (tools/unit_convert prints it: launch_point)
-                case "elf_archer": return new Vector3(0.55f, 1.02f, 0.01f);
-                case "orc_archer": return new Vector3(0.60f, 1.20f, 0.26f);      // the javelin's middle, past the throwing hand
+                case "elf_archer": return new Vector3(0.58f, 1.185f, 0.06f);    // the same on the elf bowman, who holds it a little higher (launch_point again)
+                case "orc_archer": return new Vector3(0.16f, 1.34f, 0.28f);      // the middle of the javelin cocked over his shoulder (tools/unit_convert prints it: launch_point)
                 case "goblin_shaman": return new Vector3(0.72f, 1.00f, -0.21f);  // the orb, thrust out
                 default: return new Vector3(0.40f, 1.10f, 0f);
             }

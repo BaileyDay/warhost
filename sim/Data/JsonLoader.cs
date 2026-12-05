@@ -86,6 +86,10 @@ namespace Warhost.Sim
                 c.BarracksCost = Int(root, "barracksCost");
                 c.BarracksBuildTicks = Int(root, "barracksBuildTicks");
                 c.BarracksSpawnTicks = Int(root, "barracksSpawnTicks");
+                c.BarracksTier2Cost = root.TryGetProperty("barracksTier2Cost", out _) ? Int(root, "barracksTier2Cost") : 400;
+                c.BarracksTier2BuildTicks = root.TryGetProperty("barracksTier2BuildTicks", out _) ? Int(root, "barracksTier2BuildTicks") : 350;
+                c.GuardCost = root.TryGetProperty("guardCost", out _) ? Int(root, "guardCost") : 18;
+                c.GuardSpawnTicks = root.TryGetProperty("guardSpawnTicks", out _) ? Int(root, "guardSpawnTicks") : 8;
                 c.ArcheryRangeHealth = Int(root, "archeryRangeHealth");
                 c.ArcheryRangeCost = Int(root, "archeryRangeCost");
                 c.ArcheryRangeBuildTicks = Int(root, "archeryRangeBuildTicks");
@@ -102,6 +106,10 @@ namespace Warhost.Sim
                 c.FarmCost = Int(root, "farmCost");
                 c.FarmBuildTicks = Int(root, "farmBuildTicks");
                 c.FarmHealth = Int(root, "farmHealth");
+                c.FarmMaxUpgrades = root.TryGetProperty("farmMaxUpgrades", out _) ? Int(root, "farmMaxUpgrades") : 3;
+                c.FarmUpgradeCost = root.TryGetProperty("farmUpgradeCost", out _) ? Int(root, "farmUpgradeCost") : 250;
+                c.FarmUpgradeBuildTicks = root.TryGetProperty("farmUpgradeBuildTicks", out _) ? Int(root, "farmUpgradeBuildTicks") : 250;
+                c.FarmUpgradeFood = root.TryGetProperty("farmUpgradeFood", out _) ? Int(root, "farmUpgradeFood") : c.FarmFood;
                 c.GoblinCampIncome = root.TryGetProperty("goblinCampIncomePerSecond", out _) ? Int(root, "goblinCampIncomePerSecond") : 10;
                 c.GoblinInitialCount = root.TryGetProperty("goblinInitialCount", out _) ? Int(root, "goblinInitialCount") : 20;
                 c.GoblinWaveStep = root.TryGetProperty("goblinWaveStep", out _) ? Int(root, "goblinWaveStep") : 8;

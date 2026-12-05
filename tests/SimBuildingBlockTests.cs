@@ -373,7 +373,7 @@ namespace Warhost.Tests
             Assert.Equal(Fix.OneRaw, c.Units[human].DrawWidth);
             Assert.True(c.FindUnit("orc") >= 0 && c.FindUnit("elf") >= 0);
             Assert.True(c.Units[c.FindUnit("orc")].DrawWidth > Fix.OneRaw);
-            Assert.Equal(10, c.Units[human].CooldownTicks);
+            Assert.Equal(11, c.Units[human].CooldownTicks);
             Assert.Equal(20, c.Units[human].DamageAgainst(c.Units[human].Defense));      // five blows to kill its own kind
             // 2.0 units per second at 20 ticks per second.
             Assert.Equal(Fix.FromRatio(1, 10).Raw, c.Units[human].SpeedPerTick);

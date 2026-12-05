@@ -175,7 +175,7 @@ namespace Warhost.Sim
                 int mustering = b.Kind == BuildingKind.ArcheryRange ? b.MusterArcherRegiment
                     : b.Kind == BuildingKind.Stables ? b.MusterRiderRegiment
                     : b.MusterRegiment;
-                if (mustering == regiment && (b.Waiting > 0 || b.AutoTrain)) return true;
+                if ((mustering == regiment || b.MusterGuardRegiment == regiment) && (b.Waiting > 0 || b.AutoTrain)) return true;
             }
             return false;
         }

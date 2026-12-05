@@ -32,8 +32,8 @@ The soldier faces +x: to the right in the `side` view.
 | --- | --- | --- |
 | `--out=DIR` | `/tmp/anim_review` | where the pictures go |
 | `--shader=PATH` | the game's shader | a copy of the shader to try instead (any path) |
-| `--units=a,b` | all eleven | `human orc elf human_archer orc_archer elf_archer human_rider orc_rider elf_rider goblin goblin_shaman`, and by name only `human_far` and `human_archer_far` (the farmer's and the archer's light copies, as drawn far off and fallen) |
-| `--states=a,b` | all | `idle run atk1 atk2 hit fall fall_fwd fallen` |
+| `--units=a,b` | all eleven | `human orc elf human_archer orc_archer elf_archer human_rider orc_rider elf_rider goblin goblin_shaman`, and by name only `human_far`, `human_archer_far`, `orc_far`, `elf_far`, `elf_archer_far` and `orc_archer_far` (the light copies of the farmer, the archer, the orc brute, the elf dancer, the elf archer and the orc spear-thrower, as drawn far off and fallen) |
+| `--states=a,b` | all | `idle run atk1 atk2 hit fall fall_fwd fallen`, and by name only `start` and `runatk` (the changes between clips, for units with real animation: standing to running a step of the blend at a time, and an attack begun at a run) |
 | `--views=a,b` | `side,front,game` | `side side2 front back top game game2` |
 | `--cell=WxH` | `200x250` | size of one cell |
 | `--cols=N` | `8` | cells per row |
@@ -75,6 +75,6 @@ A block of soldiers seen through the game's camera, one full frame per picture:
 The real game: transitions between states, facing changes, the physics ragdolls
 (`godot --path . -- --world=generated:3:5 --ragdoll-shots=FOLDER` covers those), arrows.
 For a real fight use `godot --path . -- --no-splash --battle-shots=FOLDER --scenario=NAME_OR_PATH`.
-The unit table at the top of `anim_review.gd` repeats the model paths, styles, attack
+The unit table at the top of `anim_review.gd` repeats the model paths (and, as `bones`, the clips of the units that have real animation: `SoldierLayer.UnitAnimPaths`), styles, attack
 lengths and cooldowns from `SoldierLayer.cs` and `data/units.json`, and the fall boxes
 (`CORE_MIN`/`CORE_MAX`) repeat `SoldierLayer.CoreMin`/`CoreMax`: keep them in step.

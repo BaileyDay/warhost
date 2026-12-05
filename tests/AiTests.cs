@@ -293,10 +293,10 @@ namespace Warhost.Tests
         [Fact]
         public void WithNoMinesToBeHad_ItWaitsForTheClockAndThenGoes()
         {
-            // Red does nothing but stand 300 strong on every mine, more than blue will send
-            // a party against. Blue has gold for an army big enough to march whatever red
-            // has, long before six minutes are up: only the mines rule holds it, and only
-            // the clock lets it go.
+            // Red does nothing but stand 2000 strong on every mine, more than blue can send
+            // a party against (even combining regiments). Blue has gold for an army big enough
+            // to march whatever red has, long before six minutes are up: only the mines rule
+            // holds it, and only the clock lets it go.
             ScenarioDef s = Mirror();
             s.Towns[0].Gold = 6000;
             RegimentSpawn[] spawns = new RegimentSpawn[2 + s.MineX.Length];
@@ -304,7 +304,7 @@ namespace Warhost.Tests
             spawns[1] = s.Regiments[1];
             for (int m = 0; m < s.MineX.Length; m++)
             {
-                spawns[2 + m] = new RegimentSpawn { Team = 1, Unit = "human", X = s.MineX[m], Y = s.MineY[m], FaceX = -Fix.One, Count = 300, Formation = Formation.Mob, Mode = RegimentMode.Hold };
+                spawns[2 + m] = new RegimentSpawn { Team = 1, Unit = "human", X = s.MineX[m], Y = s.MineY[m], FaceX = -Fix.One, Count = 2000, Formation = Formation.Mob, Mode = RegimentMode.Hold };
             }
             s.Regiments = spawns;
 

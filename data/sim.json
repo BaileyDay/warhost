@@ -82,6 +82,11 @@
   "barracksBuildTicks": 400,
   // Ticks between soldiers leaving a barracks. 5 ticks is four soldiers a second.
   "barracksSpawnTicks": 5,
+  // Tier 2 Barracks upgrade: unlocks heavy Footsoldiers (human_guard) at that barracks.
+  "barracksTier2Cost": 400,
+  "barracksTier2BuildTicks": 350,
+  "guardCost": 18,
+  "guardSpawnTicks": 8,
   // An archery range trains archers the way a barracks trains soldiers, at the same pace
   // and the same price a head. Archers come from nowhere else.
   "archeryRangeCost": 400,
@@ -108,6 +113,10 @@
   "farmCost": 300,
   "farmBuildTicks": 300,
   "farmHealth": 25000,
+  "farmMaxUpgrades": 3,
+  "farmUpgradeCost": 250,
+  "farmUpgradeBuildTicks": 250,
+  "farmUpgradeFood": 500,
 
   // ---- goblin encampment (center jungle creep) ----
   "goblinCampIncomePerSecond": 10,

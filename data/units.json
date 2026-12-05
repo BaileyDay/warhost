@@ -78,6 +78,20 @@
 
     // Goblin Shamans: tribal hex-casters lobbing ranged bolts from behind the goblin swarm.
     { "name": "goblin_shaman", "title": "Goblin shamans", "faction": "Goblins", "health": 55, "attack": 22, "defense": 1, "cooldownTicks": 46, "speed": 2.1,
-      "range": 28.0 }
+      "range": 28.0 },
+
+    // ---- tier 2: heavier specialists trained from upgraded buildings. Higher gold per food. ----
+
+    // Human Footsoldiers (T2 Barracks): armoured men-at-arms with sword and heater shield.
+    // Shrug off arrows and light swarms; slow and expensive, vulnerable to heavy single hits.
+    { "name": "human_guard", "title": "Footsoldiers", "faction": "Humans", "health": 260, "attack": 38, "defense": 10, "cooldownTicks": 13, "speed": 1.85, "food": 2 },
+
+    // Orc Ogres (T2 Barracks): towering heavy bruisers with spiked iron-banded war-clubs.
+    // Massive HP and crushing single hits that punch through heavy armour; slow and low defense.
+    { "name": "orc_guard", "title": "Ogres", "faction": "Orcs", "health": 305, "attack": 64, "defense": 4, "cooldownTicks": 24, "speed": 1.65, "food": 2 },
+
+    // Elf Wardens (T2 Barracks): silver-armoured high-elf glaive elites.
+    // Fast and armor-piercing (slices through heavy Human and Ogre lines); fragile for their cost.
+    { "name": "elf_guard", "title": "Wardens", "faction": "Elves", "health": 185, "attack": 44, "defense": 6, "cooldownTicks": 10, "speed": 2.2, "food": 2 }
   ]
 }

@@ -58,6 +58,10 @@ namespace Warhost.Sim
         Demolish = 13,
         /// <summary>Stand guard in place (aggressive stance): sets AttackMove at the current anchor so soldiers engage and pursue nearby enemies and return to their post.</summary>
         Guard = 14,
+        /// <summary>Upgrade one of the player's own working Tier 1 barracks to Tier 2. Regiment is the building id.</summary>
+        UpgradeBarracks = 15,
+        /// <summary>Pay for Tier 2 heavy footsoldiers at a Tier 2 barracks. Regiment is the building, X how many.</summary>
+        TrainGuards = 16,
     }
 
     /// <summary>
@@ -148,6 +152,17 @@ namespace Warhost.Sim
             c.Player = player;
             c.Sequence = sequence;
             c.Type = CommandType.Demolish;
+            c.Regiment = (short)building;
+            return c;
+        }
+
+        public static Command UpgradeBarracks(int tick, byte player, int sequence, int building)
+        {
+            Command c = default;
+            c.Tick = tick;
+            c.Player = player;
+            c.Sequence = sequence;
+            c.Type = CommandType.UpgradeBarracks;
             c.Regiment = (short)building;
             return c;
         }
